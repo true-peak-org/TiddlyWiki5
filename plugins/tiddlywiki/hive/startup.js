@@ -4,9 +4,9 @@ type: application/javascript
 module-type: startup
 
 Load the wiki from the Hive chain when the wiki file is served in a
-rooted mode such as /hive/wiki/@author/permlink. The boot parser of the
-wiki shell recognises those paths and stores the root post in
-$tw.boot.hiveRoot
+rooted mode such as /@author/permlink, or when the root post is named
+with the ?root=@author/permlink query. The app reads its own address, so
+that it does not depend on the host that serves it.
 
 \*/
 
@@ -17,8 +17,38 @@ exports.platforms = ["browser"];
 exports.after = ["startup"];
 exports.synchronous = true;
 
+/*
+Return the root post of the wiki from the address of the app: an explicit
+?root=@author/permlink query, or a rooted path such as /@author/permlink
+or /hive/@author/permlink. The shell of the app may also set
+$tw.boot.hiveRoot before the boot.
+*/
+function getRoot() {
+	if($tw.boot.hiveRoot) {
+		return $tw.boot.hiveRoot;
+	}
+	var query = null;
+	try {
+		query = new URLSearchParams(window.location.search).get("root");
+	} catch(err) {
+		query = null;
+	}
+	if(query) {
+		var parsed = /^@?([^/]+)\/([^/?#]+)$/.exec(String(query).trim());
+		if(parsed) {
+			return {author: parsed[1],permlink: parsed[2]};
+		}
+	}
+	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
+		match = /\/@([^/]+)\/([^/?#]+)$/.exec(path);
+	if(match) {
+		return {author: match[1],permlink: match[2]};
+	}
+	return null;
+}
+
 exports.startup = function() {
-	var root = $tw.boot.hiveRoot;
+	var root = getRoot();
 	if(!root) {
 		return;
 	}

@@ -167,6 +167,7 @@ Return the configuration of the plugin
 			nesting: this.getConfigText("nesting","path"),
 			publishFilter: this.getConfigText("publish-filter","[is[tiddler]] -[prefix[$:/]] +[sort[title]]"),
 			frontEnd: this.getConfigText("front-end","https://hive.blog"),
+			appUrl: this.getConfigText("app-url",""),
 			pullMode: this.getConfigText("pull-mode","overwrite")
 		};
 		return config;
@@ -265,12 +266,38 @@ Return the url of a post
 	};
 
 	/*
-Return the canonical url of a wiki post: the base url of the wiki reader
-followed by the author and permlink of the root post. Tiddler replies
+Return the canonical url of a wiki post: the address of the reader, with
+the root post as the path when the app is rooted, or as the root query
+parameter when the app is a standalone file. The address of the reader is
+the configured app url, or the address that the app was loaded from, so
+that the app does not depend on the host that serves it. Tiddler replies
 additionally carry the tiddler title as the uri fragment of the root url
 */
 	HiveStore.prototype.makeCanonicalUrl = function(config,rootPermlink,fragment,author) {
-		var url = "https://shim.true-peak.org/hive/wiki/@" + (author || config.account) + "/" + rootPermlink;
+		var root = "@" + (author || config.account) + "/" + rootPermlink,
+			base = String(config.appUrl || "").trim(),
+			origin = "",
+			path = "";
+		try {
+			origin = window.location.origin;
+			path = String(window.location.pathname || "").replace(/\/+$/,"");
+		} catch(err) {
+			origin = "";
+			path = "";
+		}
+		var url;
+		if(!base && /\/@[^/]+\/[^/]+$/.test(path)) {
+		// The app is served in a rooted mode: its own address names the root
+			url = origin + path;
+		} else {
+			if(!base) {
+				base = origin + path;
+			}
+			url = base;
+			if(!/\/@[^/]+\/[^/]+$/.test(url)) {
+				url += (url.indexOf("?") === -1 ? "?" : "&") + "root=" + encodeURIComponent(root);
+			}
+		}
 		if(fragment) {
 			url += "#" + encodeURIComponent(fragment);
 		}
@@ -1736,7 +1763,8 @@ invoked with (err,result)
 					body = util.makeTiddlerBody(part,{
 						frontEnd: config.frontEnd,
 						canonicalUrl: canonicalUrl,
-						linkResolver: self.makeLinkResolver(config,publishEntries,wikiId)
+						linkResolver: self.makeLinkResolver(config,publishEntries,wikiId),
+						imageResolver: self.makeImageResolver(publishEntries)
 					});
 				part.bh = util.hashString(body);
 				// The permlink of the proposal is kept in the metadata of
