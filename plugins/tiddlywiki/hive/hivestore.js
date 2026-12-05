@@ -157,12 +157,28 @@ provided by the plugin
 	};
 
 	/*
+Return the RPC endpoint named by the address of the app, if any. A testnet
+or a local node can be selected with ?rpc= without changing the published
+wiki, so that the same app works against the chain that serves it.
+*/
+	function getRpcOverride() {
+		if(typeof window === "undefined" || !window.location) {
+			return "";
+		}
+		try {
+			return new URLSearchParams(window.location.search).get("rpc") || "";
+		} catch(err) {
+			return "";
+		}
+	}
+
+	/*
 Return the configuration of the plugin
 */
 	HiveStore.prototype.getConfig = function() {
 		var config = {
 			account: this.getConfigText("account",""),
-			rpc: this.getConfigText("rpc",HiveApi.DEFAULT_RPC),
+			rpc: getRpcOverride() || this.getConfigText("rpc",HiveApi.DEFAULT_RPC),
 			category: this.getConfigText("category","tiddlywiki"),
 			nesting: this.getConfigText("nesting","path"),
 			publishFilter: this.getConfigText("publish-filter","[is[tiddler]] -[prefix[$:/]] +[sort[title]]"),
