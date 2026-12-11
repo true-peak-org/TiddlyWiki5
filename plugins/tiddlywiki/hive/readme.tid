@@ -22,7 +22,9 @@ Publishing is always explicit. Nothing is sent to the blockchain until the ''Sav
 
 !! Loading
 
-Loading reads the root post and all of its replies, and then adds the tiddlers to the wiki. The permlink of the root post is remembered by the plugin, so the wiki can be loaded again with a single click. It can also be given explicitly in the control panel, or with the `permlink` attribute of the action widget.
+Loading reads the root post and all of its replies and replaces the tiddlers of the wiki that is open with them; the configuration and the plugin tiddlers are kept. The address bar is moved to the loaded wiki, so that a refresh opens the same wiki. The permlink of the root post is remembered by the plugin, so the wiki can be loaded again with a single click. It can also be given explicitly in the control panel, or with the `permlink` attribute of the action widget.
+
+The app reads the wiki that its own address names, either as a rooted path such as `/@author/permlink` or with the `?root=@author/permlink` query. When that root post does not exist yet, the app keeps its tiddlers as the starting content of a new wiki at that address and alerts the reader: saving the wiki publishes the root post there.
 
 !! Action widgets
 

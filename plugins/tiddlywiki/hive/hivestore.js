@@ -2386,9 +2386,222 @@ wiki can decide about proposals. The callback is invoked with (err,result)
 	};
 
 	/*
-Load the wiki from Hive. The callback is invoked with (err,result)
+Pin the root post of a wiki that does not exist yet. The wiki id is
+regenerated, because a permlink of an account can only be used once on the
+chain, and the requested address is recorded as the root post, so that the
+next save publishes the root post there instead of at a permlink derived
+from the wiki id and the title
 */
-	HiveStore.prototype.load = function(permlink,callback) {
+	HiveStore.prototype.adoptRoot = function(author,permlink) {
+		var config = this.getConfig(),
+			wikiId = util.generateId();
+		author = String(author || "").replace(/^@/,"").toLowerCase();
+		permlink = String(permlink || "");
+		this.wiki.deleteTiddler(PROPOSALS_TIDDLER);
+		this.wiki.deleteTiddler(PROPOSAL_LIST_TIDDLER);
+		this.wiki.deleteTiddler(LEGACY_PROPOSAL_LIST_TIDDLER);
+		this.wiki.addTiddler(new $tw.Tiddler({title: CONFIG_PREFIX + "wiki-id",text: wikiId}));
+		this.wiki.addTiddler(new $tw.Tiddler({title: CONFIG_PREFIX + "permalink",text: "@" + author + "/" + permlink}));
+		this.setRemoteState({
+			author: author,
+			wikiid: wikiId,
+			permlink: permlink,
+			url: this.getUrl(config,permlink,author),
+			saved: "",
+			tiddlers: {},
+			proposals: {}
+		});
+		return {author: author,permlink: permlink,wikiid: wikiId};
+	};
+
+	/*
+Remove the tiddlers of the wiki that is loaded, so that loading another
+wiki from the control panel replaces it instead of merging the two. The
+configuration, the plugin tiddlers and the state of the app are kept: only
+the content tiddlers of the previous wiki are removed, together with the
+story of that wiki. The record of the proposals is kept when the same wiki
+is loaded again, because the decisions of the owner are not all on the chain
+*/
+	HiveStore.prototype.clearLoadedWiki = function(preserveProposals) {
+		var self = this;
+		this.wiki.allTitles().forEach(function(title) {
+			if(title.indexOf("$:/") === 0) {
+				return;
+			}
+			self.wiki.deleteTiddler(title);
+		});
+		this.wiki.deleteTiddler("$:/StoryList");
+		this.wiki.deleteTiddler("$:/DefaultTiddlers");
+		this.wiki.deleteTiddler("$:/HistoryList");
+		if(!preserveProposals) {
+			this.wiki.deleteTiddler(PROPOSALS_TIDDLER);
+			this.wiki.deleteTiddler(PROPOSAL_LIST_TIDDLER);
+			this.wiki.deleteTiddler(LEGACY_PROPOSAL_LIST_TIDDLER);
+		}
+	};
+
+	/*
+Open the home tiddler of a wiki that has just replaced another one: the
+Home tiddler when the wiki has one, otherwise the first tiddler of the
+index of the root post, otherwise the first tiddler of the wiki
+*/
+	HiveStore.prototype.openLoadedWiki = function(index) {
+		var self = this,
+			open = null;
+		if(this.wiki.getTiddler("Home")) {
+			open = ["Home"];
+		}
+		if(!open) {
+			(index || []).forEach(function(entry) {
+				if(!open && entry && entry.title && self.wiki.getTiddler(entry.title)) {
+					open = [entry.title];
+				}
+			});
+		}
+		if(!open) {
+			this.wiki.allTitles().forEach(function(title) {
+				if(!open && title.indexOf("$:/") !== 0) {
+					open = [title];
+				}
+			});
+		}
+		open = open || [];
+		this.wiki.addTiddler({title: "$:/DefaultTiddlers",text: $tw.utils.stringifyList(open)});
+		this.wiki.addTiddler({title: "$:/StoryList",list: open});
+		return open;
+	};
+
+	/*
+Split an address into its origin, path and query. The browser URL api is
+not used, because the plugin also runs where it is not available
+*/
+	function parseAddress(href) {
+		var match = /^((?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*)([^?#]*)(\?[^#]*)?/i.exec(String(href || ""));
+		if(!match) {
+			return null;
+		}
+		return {
+			origin: match[1],
+			pathname: match[2] || "/",
+			search: match[3] || ""
+		};
+	}
+
+	/*
+Remove the "." and ".." segments of a path
+*/
+	function normalizePath(path) {
+		var leading = path.charAt(0) === "/",
+			parts = path.split("/"),
+			result = [];
+		parts.forEach(function(part) {
+			if(part === "." || part === "") {
+				return;
+			}
+			if(part === "..") {
+				result.pop();
+				return;
+			}
+			result.push(part);
+		});
+		return (leading ? "/" : "") + result.join("/") + (path.charAt(path.length - 1) === "/" ? "/" : "");
+	}
+
+	/*
+Resolve an app url that may be relative against the address of the app
+*/
+	function resolveAddress(appUrl,base) {
+		if(/^[a-z][a-z0-9+.-]*:\/\//i.test(appUrl)) {
+			return appUrl;
+		}
+		var origin = "",
+			path = "",
+			match = /^((?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*)([^?#]*)/i.exec(String(base || ""));
+		if(match) {
+			origin = match[1];
+			path = match[2] || "/";
+		}
+		if(appUrl.indexOf("//") === 0) {
+			// A protocol relative url takes the scheme of the app
+			var scheme = /^([a-z][a-z0-9+.-]*:)/i.exec(origin);
+			return (scheme ? scheme[1] : "") + appUrl;
+		}
+		if(appUrl.charAt(0) === "/") {
+			return origin + normalizePath(appUrl);
+		}
+		return origin + normalizePath(path.replace(/[^/]*$/,"") + appUrl);
+	}
+
+	/*
+Return the address of the reader of a root post. An app that is served
+in a rooted mode keeps its prefix and replaces the root segments of the
+path; an app that is served from a document address gets the root query
+parameter. The app url of the settings is used when it is configured. The
+fragment is dropped, because another wiki opens at its home tiddler
+*/
+	HiveStore.prototype.getRootAddress = function(config,author,permlink,location) {
+		var root = "@" + author + "/" + permlink,
+			current = null;
+		location = location || ((typeof window !== "undefined" && window.location) || null);
+		if(location && location.href) {
+			current = parseAddress(location.href);
+		}
+		var appUrl = String((config && config.appUrl) || "").trim();
+		if(appUrl) {
+			current = parseAddress(resolveAddress(appUrl,location && location.href)) || current;
+		}
+		if(!current) {
+			return null;
+		}
+		var pathname = current.pathname,
+			search = current.search;
+		if(/\/@[^/]+\/[^/]+\/?$/.test(pathname)) {
+			pathname = pathname.replace(/\/@[^/]+\/[^/]+\/?$/,"/" + root);
+		} else {
+			// Keep the other query parameters, but replace an earlier root
+			var params = search ? search.substring(1).split("&").filter(function(param) {
+				return param && !/^root=/.test(param);
+			}) : [];
+			params.push("root=" + encodeURIComponent(root));
+			search = "?" + params.join("&");
+		}
+		return current.origin + pathname + search;
+	};
+
+	/*
+Update the address bar to the reader of a root post without reloading the
+app, so that the next refresh loads the wiki that is loaded now
+*/
+	HiveStore.prototype.navigateToRoot = function(config,author,permlink) {
+		var address = this.getRootAddress(config,author,permlink);
+		if(!address || typeof window === "undefined" || !window.history || typeof window.history.replaceState !== "function") {
+			return false;
+		}
+		try {
+			window.history.replaceState({hiveRoot: "@" + author + "/" + permlink},"",address);
+			return true;
+		} catch(err) {
+			// A configured app url may be on another origin, where the
+			// history cannot be rewritten: navigate to the loaded wiki
+			try {
+				window.location.href = address;
+				return true;
+			} catch(navigateErr) {
+				return false;
+			}
+		}
+	};
+
+	/*
+Load the wiki from Hive. The callback is invoked with (err,result).
+options.createIfMissing treats a root post that does not exist yet as the
+address of a new wiki: the root post is pinned to that address and nothing
+is loaded. options.replace removes the tiddlers of the previous wiki before
+the new wiki is applied, so that a load from the control panel replaces the
+wiki instead of merging the two. options.navigate updates the address bar
+to the root post that was loaded
+*/
+	HiveStore.prototype.load = function(permlink,options,callback) {
 		var self = this,
 			config = this.getConfig(),
 			remote = this.getRemoteState() || {},
@@ -2398,6 +2611,11 @@ Load the wiki from Hive. The callback is invoked with (err,result)
 			// account, so that the wiki of another account can be loaded
 			parsed = util.parsePermlink(permlink),
 			author;
+		if(typeof options === "function") {
+			callback = options;
+			options = {};
+		}
+		options = options || {};
 		callback = callback || function() {};
 		if(parsed) {
 			author = parsed.author || remote.author || config.account;
@@ -2419,6 +2637,11 @@ Load the wiki from Hive. The callback is invoked with (err,result)
 				return callback(err);
 			}
 			if(!rootContent) {
+				if(options.createIfMissing) {
+					var pinned = self.adoptRoot(author,permlink);
+					self.setStatus("The Hive post @" + author + "/" + permlink + " does not exist yet. A new wiki will be created there when it is saved.");
+					return callback(null,{created: true,author: pinned.author,permlink: pinned.permlink,wikiid: pinned.wikiid,added: 0,updated: 0,removed: 0,skipped: 0,comments: 0});
+				}
 				self.setStatus("");
 				return callback("Could not find a Hive post with the permlink " + permlink);
 			}
@@ -2435,23 +2658,40 @@ Load the wiki from Hive. The callback is invoked with (err,result)
 					self.setStatus("");
 					return callback(err);
 				}
+				var previousState = self.getRemoteState() || {},
+					sameWiki = previousState.wikiid === metadata.wikiid;
+				// The previous wiki is only removed once the new root post
+				// and its replies have been read, so that a failed load
+				// leaves the wiki that is loaded in place
+				if(options.replace) {
+					self.clearLoadedWiki(sameWiki);
+				}
 				self.applyReplies(config,metadata,replies,function(err,summary) {
 					if(err) {
 						self.setStatus("");
 						return callback(err);
 					}
-					// Sync the record of the proposals with the replies
-					self.syncProposals(replies);
-					var previousState = self.getRemoteState() || {};
 					self.setRemoteState({
 						author: author,
 						wikiid: metadata.wikiid,
 						permlink: permlink,
 						url: self.getUrl(config,permlink,author),
-						saved: previousState.saved || "",
-						tiddlers: previousState.wikiid === metadata.wikiid ? (previousState.tiddlers || {}) : {},
-						proposals: previousState.proposals || {}
+						saved: sameWiki ? (previousState.saved || "") : "",
+						tiddlers: sameWiki ? (previousState.tiddlers || {}) : {},
+						proposals: sameWiki ? (previousState.proposals || {}) : {}
 					});
+					// Sync the record of the proposals with the replies
+					self.syncProposals(replies);
+					// Pin the location of the wiki in the settings, so that
+					// the field shows the wiki that is loaded and a save
+					// operates on it
+					self.wiki.addTiddler(new $tw.Tiddler({title: CONFIG_PREFIX + "permalink",text: "@" + author + "/" + permlink}));
+					if(options.replace) {
+						self.openLoadedWiki(metadata.index);
+					}
+					if(options.navigate) {
+						self.navigateToRoot(config,author,permlink);
+					}
 					self.setStatus("Loaded " + summary.added + " tiddler(s) from " + self.getUrl(config,permlink,author));
 					callback(null,summary);
 				});

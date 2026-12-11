@@ -55,7 +55,7 @@ The ''Contributions'' tiddler below lists every proposal with its status. ''Outs
 
 <$button><$action-hiveload/> Load from Hive</$button>
 
-''Load from Hive'' reads the root post and all of its replies and adds their tiddlers to the wiki, and it pins that wiki: a save afterwards operates on it, and a load with an empty field reloads it. The permlink of the root post can be given as the bare permlink, as @author/permlink or as the full url of the post. When an author is given it is loaded instead of the configured account. To work on another wiki, enter its @author/permlink here and press ''Load from Hive''; to start a fresh wiki under the configured account, press ''New wiki''.
+''Load from Hive'' reads the root post and all of its replies and replaces the wiki that is loaded with their tiddlers, and it pins that wiki: a save afterwards operates on it, and a load with an empty field reloads it. The address bar is moved to the loaded wiki, so that a refresh opens the same wiki. The permlink of the root post can be given as the bare permlink, as @author/permlink or as the full url of the post. When an author is given it is loaded instead of the configured account. To work on another wiki, enter its @author/permlink here and press ''Load from Hive''; to start a fresh wiki under the configured account, press ''New wiki''. When the address of the app names a root post that does not exist yet, the wiki that is open becomes a new wiki at that address, and saving it publishes the root post there.
 
 ''Status:'' <$list filter="[[$:/state/tiddlywiki/hive/status]get[text]]" variable="ignore"><$text text=<<ignore>>/></$list>
 

@@ -466,6 +466,125 @@ Tests for the Hive storage plugin.
 				});
 			});
 
+			it("should treat a missing root post as the address of a new wiki", function(done) {
+				var store = new HiveStore({wiki: wiki});
+				store.api = {
+					getContent: function(author,permlink,callback) {
+						expect(author).toBe("someone");
+						expect(permlink).toBe("tw5-my-wiki-1234");
+						callback(null,null);
+					}
+				};
+				store.load("@someone/tw5-my-wiki-1234",{createIfMissing: true},function(err,result) {
+					expect(err).toBeNull();
+					expect(result.created).toBe(true);
+					expect(result.author).toBe("someone");
+					expect(result.permlink).toBe("tw5-my-wiki-1234");
+					// The requested address is the root post of the new wiki
+					expect(wiki.getTiddlerText("$:/config/tiddlywiki/hive/permalink")).toBe("@someone/tw5-my-wiki-1234");
+					var state = store.getRemoteState();
+					expect(state.author).toBe("someone");
+					expect(state.permlink).toBe("tw5-my-wiki-1234");
+					expect(state.wikiid).toBe(store.getWikiId());
+					expect(store.getRootPermlink(state.wikiid,"Any title")).toBe("tw5-my-wiki-1234");
+					done();
+				});
+			});
+
+			it("should report a missing root post when it is not created", function(done) {
+				var store = new HiveStore({wiki: wiki});
+				store.api = {
+					getContent: function(author,permlink,callback) {
+						callback(null,null);
+					}
+				};
+				store.load("@someone/tw5-missing-1234",function(err) {
+					expect(err).toBe("Could not find a Hive post with the permlink tw5-missing-1234");
+					expect(wiki.getTiddler("$:/config/tiddlywiki/hive/permalink")).toBeUndefined();
+					done();
+				});
+			});
+
+			it("should replace the loaded wiki when another wiki is loaded", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					navigated = [];
+				wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/remote",text: JSON.stringify({
+					author: "old",
+					wikiid: "oldwiki",
+					permlink: "tw5_old_1",
+					saved: "20260101000000000",
+					tiddlers: {Child: {}},
+					proposals: {}
+				})}));
+				store.api = {
+					getContent: function(author,permlink,callback) {
+						callback(null,{json_metadata: JSON.stringify({app: "tw5",tw5: {
+							type: "root",
+							wikiid: "newwiki",
+							wikititle: "New Wiki",
+							index: [{title: "Home"}]
+						}})});
+					},
+					getReplies: function(author,permlink,callback) {
+						callback(null,[{
+							permlink: "tw5_Home_1",
+							json_metadata: JSON.stringify({app: "tw5",tw5: {
+								type: "tiddler",
+								title: "Home",
+								text: "New home",
+								fields: {},
+								tags: [],
+								part: 1,
+								parts: 1
+							}})
+						}]);
+					}
+				};
+				store.navigateToRoot = function(config,author,permlink) {
+					navigated.push("@" + author + "/" + permlink);
+					return true;
+				};
+				store.load("@someone/tw5_my_wiki",{replace: true,navigate: true},function(err) {
+					expect(err).toBeNull();
+					// The content of the previous wiki is gone
+					expect(wiki.getTiddler("Child")).toBeUndefined();
+					expect(wiki.getTiddler("HelloThere")).toBeUndefined();
+					expect(wiki.getTiddler("Parent/Child")).toBeUndefined();
+					// The system tiddlers and the new content are kept
+					expect(wiki.getTiddler("$:/SiteTitle")).toBeDefined();
+					expect(wiki.getTiddler("Home").fields.text).toBe("New home");
+					expect(wiki.getTiddlerText("$:/config/tiddlywiki/hive/permalink")).toBe("@someone/tw5_my_wiki");
+					var state = store.getRemoteState();
+					expect(state.author).toBe("someone");
+					expect(state.wikiid).toBe("newwiki");
+					expect(state.permlink).toBe("tw5_my_wiki");
+					expect(state.tiddlers).toEqual({});
+					expect(state.saved).toBe("");
+					expect(navigated).toEqual(["@someone/tw5_my_wiki"]);
+					expect(wiki.getTiddler("$:/StoryList").fields.list).toEqual(["Home"]);
+					done();
+				});
+			});
+
+			it("should address a rooted wiki and a standalone wiki", function() {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig();
+				// A rooted app keeps its prefix and replaces the root segments
+				var rooted = store.getRootAddress(config,"someone","tw5_new",{href: "https://wiki.example/@old/old_permlink?x=1#frag"});
+				expect(rooted).toBe("https://wiki.example/@someone/tw5_new?x=1");
+				// A standalone app carries the root in the query
+				var standalone = store.getRootAddress(config,"someone","tw5_new",{href: "https://wiki.example/wiki/index.html#frag"});
+				expect(standalone).toBe("https://wiki.example/wiki/index.html?root=%40someone%2Ftw5_new");
+				// The configured app url is used when it is set
+				config.appUrl = "https://wiki.example/app/";
+				var appUrl = store.getRootAddress(config,"someone","tw5_new",{href: "https://other.example/@old/old_permlink"});
+				expect(appUrl).toBe("https://wiki.example/app/?root=%40someone%2Ftw5_new");
+				// A relative app url is resolved against the current document
+				config.appUrl = "../app/";
+				var relative = store.getRootAddress(config,"someone","tw5_new",{href: "https://wiki.example/one/two.html"});
+				expect(relative).toBe("https://wiki.example/app/?root=%40someone%2Ftw5_new");
+			});
+
 			it("should approve a proposed tiddler by creating the official reply", function(done) {
 				var store = new HiveStore({wiki: wiki});
 				store.keychain = {

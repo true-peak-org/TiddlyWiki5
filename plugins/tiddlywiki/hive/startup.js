@@ -59,7 +59,10 @@ exports.startup = function() {
 	store.api = new HiveApi({rpc: config.rpc});
 	// The rooted view is a reader view of the published wiki, the sidebar
 	// of the standalone shell is not part of it. Set before the load, so
-	// that the sidebar does not flash while the chain is read
+	// that the sidebar does not flash while the chain is read. The previous
+	// state is restored when the address names a wiki that does not exist
+	// yet: that wiki is edited, not read, so its sidebar has to stay
+	var previousSidebar = $tw.wiki.getTiddler("$:/state/sidebar");
 	$tw.wiki.addTiddler({title: "$:/state/sidebar",text: "no"});
 	// Snapshot the non system tiddlers that the shell was packaged with,
 	// so that after the load the defaults that the published wiki does
@@ -75,10 +78,30 @@ exports.startup = function() {
 		}
 	});
 	// The keychain is not needed for loading
-	store.load("@" + root.author + "/" + root.permlink,function(err) {
+	store.load("@" + root.author + "/" + root.permlink,{createIfMissing: true},function(err,result) {
 		if(err) {
 			store.setStatus("Error: " + err);
 			$tw.utils.error("Hive: " + err);
+			return;
+		}
+		if(result && result.created) {
+			// The address names a root post that does not exist yet: a new
+			// wiki is created there. Keep the tiddlers of the shell as the
+			// starting content of that wiki, and tell the reader that the
+			// wiki is new, so that a missing post is not mistaken for an
+			// error
+			if(previousSidebar) {
+				$tw.wiki.addTiddler(previousSidebar);
+			} else {
+				$tw.wiki.deleteTiddler("$:/state/sidebar");
+			}
+			var message = "The Hive post @" + result.author + "/" + result.permlink +
+				" does not exist yet. A new wiki will be created there: saving this wiki publishes its root post at that address.";
+			store.setStatus(message);
+			if(typeof window !== "undefined" && window.alert) {
+				window.alert(message);
+			}
+			$tw.utils.log("Hive: " + message);
 			return;
 		}
 		// Remove the packaged defaults that the chain load did not

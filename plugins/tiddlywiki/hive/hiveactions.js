@@ -173,7 +173,10 @@ Invoke the action associated with this widget
 				self.report(err);
 			});
 		} else if(this.action === "load") {
-			store.load(this.permlink,function(err) {
+			// Loading from the control panel replaces the wiki that is
+			// loaded, and moves the address bar to the root post that was
+			// loaded, so that a refresh opens the same wiki
+			store.load(this.permlink,{replace: true,navigate: true},function(err) {
 				self.report(err);
 			});
 		} else if(this.action === "uploadimage") {
