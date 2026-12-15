@@ -26,8 +26,8 @@ Tests for the Hive storage plugin.
 			});
 
 			it("should slugify titles", function() {
-				expect(util.slugify("Hello There")).toBe("hello_there");
-				expect(util.slugify("A/B/C")).toBe("a_b_c");
+				expect(util.slugify("Hello There")).toBe("hello-there");
+				expect(util.slugify("A/B/C")).toBe("a-b-c");
 				expect(util.slugify("  spaced  ")).toBe("spaced");
 			});
 
@@ -36,7 +36,7 @@ Tests for the Hive storage plugin.
 				expect(permlink).toBe(util.getTiddlerPermlink("wikiid","HelloThere"));
 				expect(permlink).not.toBe(util.getTiddlerPermlink("otherwiki","HelloThere"));
 				expect(permlink).not.toBe(util.getTiddlerPermlink("wikiid","HelloThere!"));
-				expect(permlink.indexOf("tw5_hellothere_")).toBe(0);
+				expect(permlink.indexOf("tw5-hellothere-")).toBe(0);
 			});
 
 			it("should generate a stable permlink for the root post", function() {
@@ -79,7 +79,8 @@ Tests for the Hive storage plugin.
 				expect(util.wikitextToMarkdown("{{{code}}}")).toBe("`code`");
 				expect(util.wikitextToMarkdown("* one")).toBe("- one");
 				expect(util.wikitextToMarkdown("** one")).toBe("  - one");
-				expect(util.wikitextToMarkdown("[[Label|target]]")).toBe("[Label](target)");
+				expect(util.wikitextToMarkdown("[[Label|target]]")).toBe("Label");
+				expect(util.wikitextToMarkdown("[[Label|https://example.com]]")).toBe("[Label](https://example.com)");
 			});
 
 			it("should resolve the links of a tiddler to the urls of the replies", function() {
@@ -158,7 +159,7 @@ Tests for the Hive storage plugin.
 				var store = new HiveStore({wiki: wiki}),
 					config = store.getConfig();
 				expect(config.account).toBe("");
-				expect(config.category).toBe("tiddlywiki5");
+				expect(config.category).toBe("tiddlywiki");
 				expect(config.nesting).toBe("path");
 				expect(config.pullMode).toBe("overwrite");
 				expect(config.frontEnd).toBe("https://hive.blog");
@@ -189,11 +190,11 @@ Tests for the Hive storage plugin.
 			it("should build the operations for the root post and the tiddlers", function(done) {
 				var store = new HiveStore({wiki: wiki}),
 					config = store.getConfig();
-				store.buildOperations(config,store.getWikiId(),"Test Wiki","tw5_root_1234",null,[],["HelloThere","Parent/Child"],function(err,operations) {
+				store.buildOperations(config,config.account,store.getWikiId(),"Test Wiki","tw5_root_1234",null,[],["HelloThere","Parent/Child"],function(err,operations) {
 					expect(err).toBeNull();
 					// The root post comes first
 					expect(operations[0].permlink).toBe("tw5_root_1234");
-					expect(operations[0].parent_permlink).toBe("tiddlywiki5");
+					expect(operations[0].parent_permlink).toBe("tiddlywiki");
 					expect(operations[0].parent_author).toBe("");
 					// Then the tiddlers
 					expect(operations.length).toBe(3);
@@ -212,7 +213,7 @@ Tests for the Hive storage plugin.
 				var store = new HiveStore({wiki: wiki}),
 					config = store.getConfig();
 				wiki.addTiddler(new $tw.Tiddler({title: "Long",text: "x",big: new Array(70000).join("a")}));
-				store.buildOperations(config,"wikiid","Test Wiki","tw5_root_1234",null,[],[ "Long" ],function(err,operations) {
+				store.buildOperations(config,config.account,"wikiid","Test Wiki","tw5_root_1234",null,[],[ "Long" ],function(err,operations) {
 					expect(err).toBeNull();
 					expect(store.getOverLimitTiddlers()).toContain("Long");
 					done();
@@ -222,26 +223,42 @@ Tests for the Hive storage plugin.
 			it("should not rebuild the operations of the tiddlers that have not changed", function(done) {
 				var store = new HiveStore({wiki: wiki}),
 					config = store.getConfig();
-				store.buildOperations(config,"wikiid","Test Wiki","tw5_root_1234",null,[],["HelloThere"],function(err,operations) {
-					var reply = {
-						permlink: util.getTiddlerPermlink("wikiid","HelloThere"),
-						json_metadata: JSON.stringify({app: "tw5",tw5: {
-							type: "tiddler",
-							title: "HelloThere",
-							text: "Welcome",
-							fields: {},
-							tags: [],
-							created: "",
-							modified: "",
-							part: 1,
-							parts: 1,
-							hash: util.getPayloadHash({title: "HelloThere",text: "Welcome",fields: {},tags: [],created: "",modified: "",part: 1,parts: 1})
-						}})
-					};
-					store.buildOperations(config,"wikiid","Test Wiki","tw5_root_1234",null,[reply],["HelloThere"],function(err2,operations2) {
+				store.buildOperations(config,config.account,"wikiid","Test Wiki","tw5_root_1234",null,[],["HelloThere"],function(err,operations) {
+					// The reply that the chain holds after this save
+					var saved = operations.filter(function(operation) {
+							var metadata = JSON.parse(operation.json_metadata);
+							return metadata.tw5 && metadata.tw5.title === "HelloThere";
+						})[0],
+						reply = {permlink: saved.permlink,json_metadata: saved.json_metadata};
+					store.buildOperations(config,config.account,"wikiid","Test Wiki","tw5_root_1234",null,[reply],["HelloThere"],function(err2,operations2) {
 						// Only the root post is left
 						expect(operations2.length).toBe(1);
 						expect(operations2[0].permlink).toBe("tw5_root_1234");
+						done();
+					});
+				});
+			});
+
+			it("should store the canonical url in an existing root post", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig(),
+					canonicalUrl = "https://wiki.example/@someone/tw5_root_1234",
+					rootHash = util.getPayloadHash([]);
+				config.account = "someone";
+				store.setRemoteState({canonicalUrl: canonicalUrl});
+				// The root post was published before the address was stored:
+				// its index is up to date, but it carries no canonical url
+				var rootContent = {json_metadata: JSON.stringify({app: "tw5",tw5: {type: "root",hash: rootHash,wikiid: "wikiid",index: []}})};
+				store.buildOperations(config,"someone","wikiid","Test Wiki","tw5_root_1234",rootContent,[],[],function(err,operations) {
+					expect(err).toBeNull();
+					// The root post is edited once to carry the address
+					expect(operations.length).toBe(1);
+					expect(JSON.parse(operations[0].json_metadata).canonical_url).toBe(canonicalUrl);
+					// A root post that carries the same address is not edited again
+					rootContent = {json_metadata: JSON.stringify({app: "tw5",canonical_url: canonicalUrl,tw5: {type: "root",hash: rootHash,wikiid: "wikiid",index: []}})};
+					store.buildOperations(config,"someone","wikiid","Test Wiki","tw5_root_1234",rootContent,[],[],function(err2,operations2) {
+						expect(err2).toBeNull();
+						expect(operations2.length).toBe(0);
 						done();
 					});
 				});
@@ -254,7 +271,7 @@ Tests for the Hive storage plugin.
 					permlink: util.getTiddlerPermlink("wikiid","Gone"),
 					json_metadata: JSON.stringify({app: "tw5",tw5: {type: "tiddler",title: "Gone",text: "Old",hash: "abc"}})
 				};
-				store.buildOperations(config,"wikiid","Test Wiki","tw5_root_1234",null,[reply],[],function(err,operations) {
+				store.buildOperations(config,config.account,"wikiid","Test Wiki","tw5_root_1234",null,[reply],[],function(err,operations) {
 					var tombstone = operations.filter(function(operation) {
 						return operation.permlink === reply.permlink;
 					});
@@ -267,7 +284,7 @@ Tests for the Hive storage plugin.
 			it("should put the replies of the tiddlers underneath the root post", function(done) {
 				var store = new HiveStore({wiki: wiki}),
 					config = store.getConfig();
-				store.buildOperations(config,"wikiid","Test Wiki","tw5_root_1234",null,[],["Parent","Parent/Child"],function(err,operations) {
+				store.buildOperations(config,config.account,"wikiid","Test Wiki","tw5_root_1234",null,[],["Parent","Parent/Child"],function(err,operations) {
 					var child = operations.filter(function(operation) {
 							return JSON.parse(operation.json_metadata).tw5.title === "Parent/Child";
 						})[0],
@@ -286,7 +303,7 @@ Tests for the Hive storage plugin.
 				var store = new HiveStore({wiki: wiki}),
 					config = store.getConfig();
 				wiki.addTiddler(new $tw.Tiddler({title: "Child",text: "Nested",tags: ["Parent"]}));
-				store.buildOperations(config,"wikiid","Test Wiki","tw5_root_1234",null,[],["Parent","Child"],function(err,operations) {
+				store.buildOperations(config,config.account,"wikiid","Test Wiki","tw5_root_1234",null,[],["Parent","Child"],function(err,operations) {
 					var child = operations.filter(function(operation) {
 							return JSON.parse(operation.json_metadata).tw5.title === "Child";
 						})[0],
@@ -309,7 +326,7 @@ Tests for the Hive storage plugin.
 					permlink: "tw5_root_1234",
 					tiddlers: {HelloThere: {permlink: util.getTiddlerPermlink("wikiid","HelloThere"),hashes: {1: hash}}}
 				})}));
-				store.buildOperations(config,"wikiid","Test Wiki","tw5_root_1234",null,[],["HelloThere"],function(err,operations) {
+				store.buildOperations(config,config.account,"wikiid","Test Wiki","tw5_root_1234",null,[],["HelloThere"],function(err,operations) {
 				// Only the root post is left
 					expect(operations.length).toBe(1);
 					expect(operations[0].permlink).toBe("tw5_root_1234");
@@ -353,7 +370,11 @@ Tests for the Hive storage plugin.
 					},
 					getReplies: function(author,permlink,callback) {
 						callback(null,[]);
-					}
+					},
+					getAccounts: function(accounts,callback) {
+						callback(null,[]);
+					},
+					log: function() {}
 				};
 				store.keychain = {
 					broadcast: function(username,operations,method,callback) {
@@ -364,20 +385,23 @@ Tests for the Hive storage plugin.
 				wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/account",text: "someone"}));
 				store.save(function(err,result) {
 					expect(err).toBeNull();
-					expect(broadcasted.length).toBe(1);
-					expect(broadcasted[0].length).toBe(4);
+					// Every operation is broadcast in its own transaction
+					expect(broadcasted.length).toBe(4);
+					broadcasted.forEach(function(operations) {
+						expect(operations.length).toBe(1);
+					});
 					// The root post comes first
 					expect(broadcasted[0][0].permlink).toBe(result.permlink);
-					expect(broadcasted[0][0].parent_permlink).toBe("tiddlywiki5");
+					expect(broadcasted[0][0].parent_permlink).toBe("tiddlywiki");
 					// The replies of the tiddlers
-					expect(broadcasted[0][1].parent_permlink).toBe(result.permlink);
+					expect(broadcasted[1][0].parent_permlink).toBe(result.permlink);
 					// The state of the last save is recorded
 					var state = JSON.parse(wiki.getTiddlerText("$:/config/tiddlywiki/hive/remote"));
 					expect(state.permlink).toBe(result.permlink);
 					expect(state.tiddlers.HelloThere).toBeDefined();
 					done();
 				});
-			});
+			},20000);
 
 			it("should add the tiddlers of the replies to the wiki", function(done) {
 				var store = new HiveStore({wiki: wiki}),
@@ -512,13 +536,14 @@ Tests for the Hive storage plugin.
 					author: "old",
 					wikiid: "oldwiki",
 					permlink: "tw5_old_1",
+					canonicalUrl: "https://old.example/@old/tw5_old_1",
 					saved: "20260101000000000",
 					tiddlers: {Child: {}},
 					proposals: {}
 				})}));
 				store.api = {
 					getContent: function(author,permlink,callback) {
-						callback(null,{json_metadata: JSON.stringify({app: "tw5",tw5: {
+						callback(null,{json_metadata: JSON.stringify({app: "tw5",canonical_url: "https://wiki.example/@someone/tw5_my_wiki",tw5: {
 							type: "root",
 							wikiid: "newwiki",
 							wikititle: "New Wiki",
@@ -558,6 +583,7 @@ Tests for the Hive storage plugin.
 					expect(state.author).toBe("someone");
 					expect(state.wikiid).toBe("newwiki");
 					expect(state.permlink).toBe("tw5_my_wiki");
+					expect(state.canonicalUrl).toBe("https://wiki.example/@someone/tw5_my_wiki");
 					expect(state.tiddlers).toEqual({});
 					expect(state.saved).toBe("");
 					expect(navigated).toEqual(["@someone/tw5_my_wiki"]);
@@ -585,6 +611,41 @@ Tests for the Hive storage plugin.
 				expect(relative).toBe("https://wiki.example/app/?root=%40someone%2Ftw5_new");
 			});
 
+			it("should not publish drafts or settings", function() {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig();
+				// A draft is an unsaved edit of a tiddler that has a normal
+				// title, such as "Draft of 'Contributions'"
+				wiki.addTiddler(new $tw.Tiddler({title: "Draft of 'Contributions'",text: "Unsaved edit","draft.of": "Contributions","draft.title": "Contributions"}));
+				// The settings and the state of the wiki are system tiddlers
+				wiki.addTiddler(new $tw.Tiddler({title: "$:/view",text: "zoomin"}));
+				wiki.addTiddler(new $tw.Tiddler({title: "$:/config/Navigation/UpdateAddressBar",text: "yes"}));
+				var titles = store.getPublishTitles(config);
+				expect(titles).toContain("HelloThere");
+				expect(titles).not.toContain("Draft of 'Contributions'");
+				expect(titles).not.toContain("$:/view");
+				expect(titles).not.toContain("$:/config/Navigation/UpdateAddressBar");
+			});
+
+			it("should remember the canonical url of the wiki", function() {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig(),
+					root = "https://shim.true-peak.org/hive/wiki/@someone/tw5_root_1234";
+				config.account = "someone";
+				// A wiki that has been loaded remembers the address that its
+				// bodies name, whatever alias the app is opened at
+				store.setRemoteState({canonicalUrl: root});
+				expect(store.makeCanonicalUrl(config,"tw5_root_1234")).toBe(root);
+				expect(store.makeCanonicalUrl(config,"tw5_root_1234","HelloThere")).toBe(root + "#HelloThere");
+				// The root post of a wiki that was saved by another device
+				// carries the same address in its metadata
+				var rootContent = {json_metadata: JSON.stringify({app: "tw5",canonical_url: root,tw5: {type: "root",wikiid: "wikiid",index: []}})};
+				expect(store.getCanonicalBase(rootContent)).toBe(root);
+				// A configured app url wins over the remembered address
+				config.appUrl = "https://wiki.example/app/";
+				expect(store.makeCanonicalUrl(config,"tw5_root_1234")).toBe("https://wiki.example/app/?root=%40someone%2Ftw5_root_1234");
+			});
+
 			it("should approve a proposed tiddler by creating the official reply", function(done) {
 				var store = new HiveStore({wiki: wiki});
 				store.keychain = {
@@ -605,7 +666,7 @@ Tests for the Hive storage plugin.
 					permlink: "tw5_Proposed_1234",
 					json_metadata: JSON.stringify({app: "tw5",tw5: {type: "proposal",title: "ProposedThing",text: "# Proposed\n\nSome **text**",fields: {},tags: [],created: "",modified: "",part: 1,parts: 1}})
 				}];
-				store.approve(replies,function(err,result) {
+				store.approve(replies,[],function(err,result) {
 					expect(err).toBeNull();
 					expect(result.operations).toBe(1);
 				});

@@ -289,9 +289,15 @@ the configured app url, or the address that the app was loaded from, so
 that the app does not depend on the host that serves it. Tiddler replies
 additionally carry the tiddler title as the uri fragment of the root url
 */
-	HiveStore.prototype.makeCanonicalUrl = function(config,rootPermlink,fragment,author) {
-		var root = "@" + (author || config.account) + "/" + rootPermlink,
-			base = String(config.appUrl || "").trim(),
+	HiveStore.prototype.makeCanonicalUrl = function(config,rootPermlink,fragment,author,baseOverride) {
+		var remote = this.getRemoteState() || {},
+			root = "@" + (author || config.account) + "/" + rootPermlink,
+			// The canonical url is stored with the wiki, so that opening the
+			// app at another address of the same wiki - a root query instead
+			// of a rooted path, or a different prefix - does not change the
+			// bodies that are published. The configured app url wins, then
+			// the address that the wiki remembers, then the current address
+			base = String(config.appUrl || baseOverride || remote.canonicalUrl || "").trim(),
 			origin = "",
 			path = "";
 		try {
@@ -303,14 +309,19 @@ additionally carry the tiddler title as the uri fragment of the root url
 		}
 		var url;
 		if(!base && /\/@[^/]+\/[^/]+$/.test(path)) {
-		// The app is served in a rooted mode: its own address names the root
-			url = origin + path;
+		// The app is served in a rooted mode: its own address names the
+		// root, and the root segments are replaced by the root that is
+		// being published. A new wiki is published at a new permalink
+		// while the app still shows the address of the previous wiki
+			url = origin + path.replace(/\/@[^/]+\/[^/]+$/,"") + "/" + root;
 		} else {
 			if(!base) {
 				base = origin + path;
 			}
 			url = base;
-			if(!/\/@[^/]+\/[^/]+$/.test(url)) {
+			// A base that already names the root, either as a rooted path
+			// or with the root query parameter, is used as it is
+			if(!/\/@[^/]+\/[^/]+$/.test(url) && !/[?&]root=/.test(url)) {
 				url += (url.indexOf("?") === -1 ? "?" : "&") + "root=" + encodeURIComponent(root);
 			}
 		}
@@ -318,6 +329,21 @@ additionally carry the tiddler title as the uri fragment of the root url
 			url += "#" + encodeURIComponent(fragment);
 		}
 		return url;
+	};
+
+	/*
+	Return the canonical url of the loaded wiki as it is remembered: the
+	address that the wiki was loaded from or saved with. The root post
+	carries the same url in its metadata, so a wiki that is opened on
+	another device or at another alias of the same wiki keeps publishing
+	the same bodies
+	*/
+	HiveStore.prototype.getCanonicalBase = function(rootContent) {
+		var remote = this.getRemoteState() || {},
+			metadata = this.parseMetadata(rootContent);
+		// The root post is authoritative when it carries an address, so
+		// that the bodies match the copies that are on the chain
+		return String((metadata && metadata.canonical_url) || remote.canonicalUrl || "").trim();
 	};
 
 	/*
@@ -403,7 +429,15 @@ whatever the publish filter is
 					return false;
 				}
 				var tiddler = self.wiki.getTiddler(title),
-					tags = tiddler && $tw.utils.isArray(tiddler.fields.tags) ? tiddler.fields.tags : [];
+					fields = tiddler ? tiddler.fields : {},
+					tags = $tw.utils.isArray(fields.tags) ? fields.tags : [];
+				// A draft is a transient edit of another tiddler, not content
+				// of the wiki: its title is a normal title such as
+				// "Draft of 'Contributions'", so the publish filter would
+				// otherwise publish the unsaved edit as a tiddler of its own
+				if(fields["draft.of"] !== undefined || fields["draft.title"] !== undefined) {
+					return false;
+				}
 				return tags.indexOf(util.COMMENT_TAG) === -1 && tags.indexOf(util.REPLY_TAG) === -1;
 			});
 		// The registry of the hosted copies of the images is a system tiddler
@@ -583,7 +617,7 @@ them
 								self.setStatus("");
 								return callback(err);
 							}
-							callback(null,operations,{config: config,owner: effectiveOwner,wikiId: wikiId,wikiTitle: wikiTitle,rootPermlink: rootPermlink,titles: titles,mode: mode,images: images,uploads: uploads});
+							callback(null,operations,{config: config,owner: effectiveOwner,wikiId: wikiId,wikiTitle: wikiTitle,rootPermlink: rootPermlink,titles: titles,mode: mode,images: images,uploads: uploads,canonicalBase: self.getCanonicalBase(rootContent)});
 						});
 					});
 				});
@@ -622,6 +656,16 @@ Save the wiki to Hive. The callback is invoked with (err,result)
 						self.setStatus("");
 						return callback(err);
 					}
+					// The address of the reader is remembered with the wiki, so
+					// that a later preview or save does not derive it from the
+					// address of the browser again
+					var rememberCanonicalUrl = function(state) {
+						var url = self.makeCanonicalUrl(context.config,context.rootPermlink,undefined,undefined,context.canonicalBase);
+						if(/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
+							state.canonicalUrl = url;
+						}
+						return state;
+					};
 					if(context.mode === "propose") {
 						// The changes were broadcast as proposals for the owner of
 						// the wiki. Record them, so that a save that is retried
@@ -636,7 +680,7 @@ Save the wiki to Hive. The callback is invoked with (err,result)
 								state.proposals[metadata.hash] = metadata.title;
 							}
 						});
-						self.setRemoteState(state);
+						self.setRemoteState(rememberCanonicalUrl(state));
 						var proposeText = "Proposed " + operations.length + " change(s) to the wiki of @" + context.owner + ". The owner can approve the proposals and publish them.";
 						var proposeOverLimit = self.getOverLimitTiddlers() || [];
 						if(proposeOverLimit.length) {
@@ -654,7 +698,7 @@ Save the wiki to Hive. The callback is invoked with (err,result)
 					state.url = self.getUrl(context.config,context.rootPermlink);
 					state.saved = $tw.utils.stringifyDate(new Date());
 					state.tiddlers = self.getPublishedTiddlers(context.wikiId,context.titles);
-					self.setRemoteState(state);
+					self.setRemoteState(rememberCanonicalUrl(state));
 					var statusText = "Saved " + operations.length + " operation(s) to " + self.getUrl(context.config,context.rootPermlink);
 					var overLimit = self.getOverLimitTiddlers() || [];
 					if(overLimit.length) {
@@ -1172,6 +1216,10 @@ the owner. The callback is invoked with (err,operations,mode)
 			state = this.getRemoteState() || {},
 			published = state.tiddlers || {},
 			proposalsRecorded = state.proposals || {},
+			// The address of the reader that the bodies name. It is read from
+			// the wiki, not from the address of the browser, so that the same
+			// wiki publishes the same bodies from any alias
+			canonicalBase = this.getCanonicalBase(rootContent),
 			overLimit = [];
 		(replies || []).forEach(function(reply) {
 			existing[reply.permlink] = reply;
@@ -1207,7 +1255,7 @@ the owner. The callback is invoked with (err,operations,mode)
 		// point to the tiddlers that this save does not publish, and a
 		// later save would broadcast the tiddler again because its body
 		// renders differently
-		var resolverEntries = entryList,
+		var resolverEntries = entryList.slice(0),
 			inEntryList = {};
 		entryList.forEach(function(entry) {
 			inEntryList[entry.title] = true;
@@ -1241,7 +1289,7 @@ the owner. The callback is invoked with (err,operations,mode)
 					existingReply = existing[permlink],
 					// The reader url of this tiddler: it is shared by all the parts
 					// of the tiddler and carries the tiddler title as the fragment
-					canonicalUrl = self.makeCanonicalUrl(config,rootPermlink,entry.title),
+					canonicalUrl = self.makeCanonicalUrl(config,rootPermlink,entry.title,undefined,canonicalBase),
 					// The body is rendered before the metadata, so that its
 					// hash can be stored with the metadata: a body that the
 					// current version of the app would render differently,
@@ -1287,7 +1335,7 @@ the owner. The callback is invoked with (err,operations,mode)
 					var proposalPermlink = util.getProposalPermlink(entry.permlink,payloadHash),
 						// The reader url of the wiki of the owner, where the
 						// proposal would be published
-						proposalCanonicalUrl = self.makeCanonicalUrl(config,rootPermlink,entry.title,owner);
+						proposalCanonicalUrl = self.makeCanonicalUrl(config,rootPermlink,entry.title,owner,canonicalBase);
 					operations.push({
 						type: "comment",
 						parent_author: owner,
@@ -1368,7 +1416,7 @@ the owner. The callback is invoked with (err,operations,mode)
 					// body names the removal, and the wiki itself recognizes
 					// the removal by the metadata
 					body: util.TOMBSTONE_BODY,
-					json_metadata: JSON.stringify({app: "tw5",canonical_url: self.makeCanonicalUrl(config,rootPermlink,metadata.title),tw5: {
+					json_metadata: JSON.stringify({app: "tw5",canonical_url: self.makeCanonicalUrl(config,rootPermlink,metadata.title,undefined,canonicalBase),tw5: {
 						type: "tiddler",
 						title: metadata.title,
 						deleted: true,
@@ -1403,11 +1451,17 @@ the owner. The callback is invoked with (err,operations,mode)
 			});
 		});
 		root.hash = util.getPayloadHash(root.index);
-		var remoteRoot = rootContent ? self.getTw5Metadata(rootContent) : null;
+		var remoteRoot = rootContent ? self.getTw5Metadata(rootContent) : null,
+			remoteMetadata = rootContent ? self.parseMetadata(rootContent) : null,
+			canonicalUrl = self.makeCanonicalUrl(config,rootPermlink,undefined,undefined,canonicalBase),
+			// A root post that was published before the address of the
+			// reader was stored is edited once, so that the wiki carries
+			// its address on the chain and every device that loads it
+			// keeps publishing the same bodies
+			needsCanonicalUrl = !(remoteMetadata && remoteMetadata.canonical_url) && /^[a-z][a-z0-9+.-]*:\/\//i.test(canonicalUrl);
 		// A non owner never touches the root post of the wiki: the root
 		// post can only be broadcast by the account that owns it
-		if(!propose && (!rootContent || !remoteRoot || remoteRoot.hash !== root.hash)) {
-			var canonicalUrl = self.makeCanonicalUrl(config,rootPermlink);
+		if(!propose && (!rootContent || !remoteRoot || remoteRoot.hash !== root.hash || needsCanonicalUrl)) {
 			// The root url carries no uri fragment
 			operations.unshift({
 				type: "comment",
@@ -2407,6 +2461,9 @@ from the wiki id and the title
 			wikiid: wikiId,
 			permlink: permlink,
 			url: this.getUrl(config,permlink,author),
+			// The address that the wiki was opened at is remembered, so
+			// that the bodies name it after the first save
+			canonicalUrl: this.getRootAddress(config,author,permlink) || "",
 			saved: "",
 			tiddlers: {},
 			proposals: {}
@@ -2659,7 +2716,13 @@ to the root post that was loaded
 					return callback(err);
 				}
 				var previousState = self.getRemoteState() || {},
-					sameWiki = previousState.wikiid === metadata.wikiid;
+					sameWiki = previousState.wikiid === metadata.wikiid,
+					// The root post carries the address of its reader. It is
+					// remembered with the wiki, so that the bodies that a
+					// save publishes do not depend on the alias that the app
+					// happens to be opened at
+					rootMetadata = self.parseMetadata(rootContent),
+					canonicalUrl = (rootMetadata && rootMetadata.canonical_url) || (sameWiki ? previousState.canonicalUrl : "") || self.getRootAddress(config,author,permlink) || "";
 				// The previous wiki is only removed once the new root post
 				// and its replies have been read, so that a failed load
 				// leaves the wiki that is loaded in place
@@ -2676,6 +2739,7 @@ to the root post that was loaded
 						wikiid: metadata.wikiid,
 						permlink: permlink,
 						url: self.getUrl(config,permlink,author),
+						canonicalUrl: canonicalUrl,
 						saved: sameWiki ? (previousState.saved || "") : "",
 						tiddlers: sameWiki ? (previousState.tiddlers || {}) : {},
 						proposals: sameWiki ? (previousState.proposals || {}) : {}
@@ -2919,7 +2983,7 @@ Add the tiddlers of the replies to the wiki
 				// it replies to the root post directly
 				repliedTo = titlesByPermlink[comment.reply.parent_permlink] || null;
 			}
-			if(repliedTo) {
+			if(repliedTo && transientTags.indexOf(repliedTo) === -1) {
 				transientTags.push(repliedTo);
 			}
 			transientTags.push(util.COMMENT_TAG);
