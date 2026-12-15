@@ -16,8 +16,92 @@ function HiveStorageUtil(wiki,options) {
 	this.QUOTA_EXCEEDED_ALERT_TITLE = "$:/config/HiveStorage/QuotaExceededAlert";
 	this.DEFAULT_QUOTA_EXCEEDED_ALERT_PREFIX = "Quota exceeded attempting to store `";
 	this.DEFAULT_QUOTA_EXCEEDED_ALERT_SUFFIX = "` in browser indexed database";
-	this.databaseName = "tiddlywiki";
+	// The standalone wiki and each published wiki keep their working copies
+	// in separate databases, so that the edits and settings of one wiki do
+	// not leak into another one that is served from the same origin
+	this.databaseName = options.databaseName || "tiddlywiki";
 	this.storeName = "tiddlers";
+}
+
+/*
+Return the root post of the wiki from the address of the app: an explicit
+?root=@author/permlink query, or a rooted path such as /@author/permlink
+or /hive/@author/permlink. The shell of the app may also set
+$tw.boot.hiveRoot before the boot.
+*/
+function getRoot(location) {
+	var root = $tw.boot && $tw.boot.hiveRoot;
+	if(root && root.author && root.permlink) {
+		return root;
+	}
+	location = location || (typeof window !== "undefined" ? window.location : null);
+	if(!location) {
+		return null;
+	}
+	var query = null;
+	var queryMatch = /[?&]root=([^&]*)/.exec(String(location.search || ""));
+	if(queryMatch) {
+		try {
+			query = decodeURIComponent(queryMatch[1].replace(/\+/g," "));
+		} catch(err) {
+			query = queryMatch[1];
+		}
+	}
+	if(query) {
+		var parsed = /^@?([^/]+)\/([^/?#]+)$/.exec(String(query).trim());
+		if(parsed) {
+			return {author: parsed[1],permlink: parsed[2]};
+		}
+	}
+	var path = String(location.pathname || "").replace(/\/+$/,""),
+		match = /\/@([^/]+)\/([^/?#]+)$/.exec(path);
+	if(match) {
+		return {author: match[1],permlink: match[2]};
+	}
+	return null;
+}
+
+/*
+Return the name of the indexed database that holds the working copies of a
+wiki. The same name is derived by the raw markup that restores the settings
+before the boot.
+*/
+function getDatabaseName(root) {
+	return root ? "tiddlywiki:hive:@" + root.author + "/" + root.permlink : "tiddlywiki";
+}
+
+/*
+The settings of a reader are system tiddlers. In the rooted mode the content
+comes from the chain, so only the system tiddlers are restored from the
+indexed database. A few system tiddlers are derived from the chain or are
+managed by the reader view and must not be restored.
+*/
+var NON_RESTORABLE_TITLES = {
+		"$:/StoryList": true,
+		"$:/DefaultTiddlers": true,
+		"$:/state/sidebar": true,
+		"$:/config/tiddlywiki/hive/remote": true,
+		"$:/config/tiddlywiki/hive/permalink": true,
+		"$:/config/tiddlywiki/hive/wiki-id": true
+	},
+	NON_RESTORABLE_PREFIXES = ["$:/hive/","$:/temp/","$:/state/popup/"];
+
+function isRestorableTitle(title,rooted) {
+	if(!rooted) {
+		return true;
+	}
+	if(title.indexOf("$:/") !== 0) {
+		return false;
+	}
+	if(NON_RESTORABLE_TITLES[title]) {
+		return false;
+	}
+	for(var t=0; t<NON_RESTORABLE_PREFIXES.length; t++) {
+		if(title.indexOf(NON_RESTORABLE_PREFIXES[t]) === 0) {
+			return false;
+		}
+	}
+	return true;
 }
 
 /*
@@ -186,3 +270,6 @@ HiveStorageUtil.prototype.clearIndexedDB = function(callback) {
 };
 
 exports.HiveStorageUtil = HiveStorageUtil;
+exports.getRoot = getRoot;
+exports.getDatabaseName = getDatabaseName;
+exports.isRestorableTitle = isRestorableTitle;

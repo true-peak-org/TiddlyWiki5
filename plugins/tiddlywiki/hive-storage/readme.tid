@@ -9,6 +9,16 @@ The browser local storage is limited to about 5 MB, which is not enough for larg
 
 The plugin is part of the [[https://github.com/true-peak-org/TiddlyWiki5|Hive plugin set]] and is used by the [[hive|Hive edition]] of the TiddlyWiki5 repository.
 
+!! Reader settings
+
+The settings of a reader are system tiddlers. They are never published with the wiki: each reader keeps them in the Indexed database of the browser instead. The settings are restored from that database when the wiki is opened again, so the story view, the navigation address bar setting, the theme and the palette survive a reload.
+
+Each published wiki has a database of its own, named after its author and root permlink. The working copies of one wiki therefore never leak into another wiki that is served from the same origin.
+
+! Default story view
+
+A reader that has not chosen a story view yet sees the value of `$:/config/HiveStorage/DefaultStoryView`. It is `classic` unless the shell of the wiki sets it to another story view. The default is a system tiddler too, so it is never published with the wiki. To change the default for every reader of a wiki shell, set that tiddler in the shell (for example in the embedded tiddler store of `wiki.html`).
+
 !! Settings
 
 |!Setting |!Default |!Description |

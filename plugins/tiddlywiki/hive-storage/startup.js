@@ -18,7 +18,7 @@ var ENABLED_TITLE = "$:/config/HiveStorage/Enabled",
 	SAVE_FILTER_TITLE = "$:/config/HiveStorage/SaveFilter",
 	PERSISTED_STATE_TITLE = "$:/state/hive/storage/persisted";
 
-var HiveStorageUtil = require("$:/plugins/tiddlywiki/hive-storage/util.js").HiveStorageUtil;
+var storageUtil = require("$:/plugins/tiddlywiki/hive-storage/util.js");
 
 exports.startup = function() {
 	// Make a logger
@@ -26,9 +26,10 @@ exports.startup = function() {
 		colour: "cyan"
 	});
 	// Add hiveStorage object to $tw
-	$tw.hiveStorage = new HiveStorageUtil($tw.wiki,{
+	$tw.hiveStorage = new storageUtil.HiveStorageUtil($tw.wiki,{
 		enabledTitle: ENABLED_TITLE,
-		logger: logger
+		logger: logger,
+		databaseName: storageUtil.getDatabaseName(storageUtil.getRoot())
 	});
 	// Function to compile the filter
 	var filterFn,

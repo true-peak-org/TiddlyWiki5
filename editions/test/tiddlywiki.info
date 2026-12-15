@@ -4,7 +4,8 @@
 		"tiddlywiki/jasmine",
 		"tiddlywiki/wikitext-serialize",
 		"tiddlywiki/geospatial",
-		"tiddlywiki/hive"
+		"tiddlywiki/hive",
+		"tiddlywiki/hive-storage"
 	],
 	"themes": [
 		"tiddlywiki/vanilla",

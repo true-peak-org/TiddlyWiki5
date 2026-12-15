@@ -20,6 +20,105 @@ if(Object.prototype.hasOwnProperty.call($tw.hooks.names,hookName)) {
 	$tw.hooks.names[hookName] = [hookBootTiddlersLoaded];
 }
 
+var DEFAULT_STORY_VIEW_TITLE = "$:/config/HiveStorage/DefaultStoryView",
+	NON_RESTORABLE_TITLES = {
+		"$:/StoryList": true,
+		"$:/DefaultTiddlers": true,
+		"$:/state/sidebar": true,
+		"$:/config/tiddlywiki/hive/remote": true,
+		"$:/config/tiddlywiki/hive/permalink": true,
+		"$:/config/tiddlywiki/hive/wiki-id": true
+	},
+	NON_RESTORABLE_PREFIXES = ["$:/hive/","$:/temp/","$:/state/popup/"];
+
+/*
+Return the root post of the wiki from the address of the app: an explicit
+?root=@author/permlink query, or a rooted path such as /@author/permlink
+or /hive/@author/permlink. The shell of the app may also set
+$tw.boot.hiveRoot before the boot.
+
+Keep this in sync with getRoot() in util.js: the raw markup runs before the
+plugin modules are available.
+*/
+function getRoot() {
+	var root = $tw.boot.hiveRoot;
+	if(root && root.author && root.permlink) {
+		return root;
+	}
+	var query = null;
+	var queryMatch = /[?&]root=([^&]*)/.exec(String(window.location.search || ""));
+	if(queryMatch) {
+		try {
+			query = decodeURIComponent(queryMatch[1].replace(/\+/g," "));
+		} catch(err) {
+			query = queryMatch[1];
+		}
+	}
+	if(query) {
+		var parsed = /^@?([^/]+)\/([^/?#]+)$/.exec(String(query).trim());
+		if(parsed) {
+			return {author: parsed[1],permlink: parsed[2]};
+		}
+	}
+	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
+		match = /\/@([^/]+)\/([^/?#]+)$/.exec(path);
+	if(match) {
+		return {author: match[1],permlink: match[2]};
+	}
+	return null;
+}
+
+/*
+The standalone wiki and each published wiki keep their working copies in
+separate databases, so that the edits and settings of one wiki do not leak
+into another one served from the same origin.
+
+Keep this in sync with getDatabaseName() in util.js.
+*/
+function getDatabaseName(root) {
+	return root ? "tiddlywiki:hive:@" + root.author + "/" + root.permlink : "tiddlywiki";
+}
+
+/*
+In the rooted mode the content comes from the chain, so only the system
+tiddlers are restored from the indexed database. A few system tiddlers are
+derived from the chain or managed by the reader view and must not be
+restored.
+
+Keep this in sync with isRestorableTitle() in util.js.
+*/
+function isRestorableTitle(title,rooted) {
+	if(!rooted) {
+		return true;
+	}
+	if(title.indexOf("$:/") !== 0) {
+		return false;
+	}
+	if(NON_RESTORABLE_TITLES[title]) {
+		return false;
+	}
+	for(var t=0; t<NON_RESTORABLE_PREFIXES.length; t++) {
+		if(title.indexOf(NON_RESTORABLE_PREFIXES[t]) === 0) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+A reader that has not chosen a story view yet gets the default of the shell.
+The default is a system tiddler, so it is never published with the wiki.
+*/
+function applyDefaultStoryView() {
+	if($tw.wiki.tiddlerExists("$:/view")) {
+		return;
+	}
+	var view = $tw.wiki.getTiddlerText(DEFAULT_STORY_VIEW_TITLE,"").trim();
+	if(view) {
+		$tw.wiki.addTiddler({title: "$:/view",text: view});
+	}
+}
+
 /*
 Bootstrap a minimal hive storage instance so that the hook can read the
 indexed database before the hive-storage startup module has created the
@@ -30,7 +129,7 @@ function bootstrapHiveStorage() {
 		return;
 	}
 	$tw.hiveStorage = {
-		databaseName: "tiddlywiki",
+		databaseName: getDatabaseName(getRoot()),
 		storeName: "tiddlers",
 		openDatabase: function(callback) {
 			if(this.db) {
@@ -92,12 +191,17 @@ function bootstrapHiveStorage() {
 // Load tiddlers from the indexed database
 function hookBootTiddlersLoaded() {
 	bootstrapHiveStorage();
-	var log = [];
+	var rooted = !!getRoot(),
+		log = [];
 	$tw.hiveStorage.getAllTiddlersFromIndexedDB(function(err,entries) {
 		if(err) {
+			applyDefaultStoryView();
 			return;
 		}
 		entries.forEach(function(entry) {
+			if(!isRestorableTitle(entry.title,rooted)) {
+				return;
+			}
 			var jsonData = entry.value;
 			if(jsonData) {
 				var json;
@@ -132,6 +236,7 @@ function hookBootTiddlersLoaded() {
 				}
 			}
 		});
+		applyDefaultStoryView();
 		// Make sure that all the tiddlers we've loaded are marked as dirty at startup
 		Array.prototype.push.apply($tw.boot.preloadDirty,log);
 		// Save the log
