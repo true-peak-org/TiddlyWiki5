@@ -431,6 +431,14 @@ whatever the publish filter is
 				var tiddler = self.wiki.getTiddler(title),
 					fields = tiddler ? tiddler.fields : {},
 					tags = $tw.utils.isArray(fields.tags) ? fields.tags : [];
+				// The settings and the state of the wiki are system
+				// tiddlers. They belong to each reader, so they are never
+				// published, even when a broad publish filter selects them.
+				// The registry of the images is the one system tiddler that
+				// travels with the wiki
+				if(title.indexOf("$:/") === 0 && title !== util.IMAGE_REGISTRY_TITLE) {
+					return false;
+				}
 				// A draft is a transient edit of another tiddler, not content
 				// of the wiki: its title is a normal title such as
 				// "Draft of 'Contributions'", so the publish filter would

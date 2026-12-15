@@ -625,6 +625,14 @@ Tests for the Hive storage plugin.
 				expect(titles).not.toContain("Draft of 'Contributions'");
 				expect(titles).not.toContain("$:/view");
 				expect(titles).not.toContain("$:/config/Navigation/UpdateAddressBar");
+				// A broad publish filter does not turn the settings of the
+				// reader into contributions of the wiki
+				config.publishFilter = "[all[tiddlers]]";
+				titles = store.getPublishTitles(config);
+				expect(titles).toContain("HelloThere");
+				expect(titles).not.toContain("Draft of 'Contributions'");
+				expect(titles).not.toContain("$:/view");
+				expect(titles).not.toContain("$:/config/Navigation/UpdateAddressBar");
 			});
 
 			it("should remember the canonical url of the wiki", function() {

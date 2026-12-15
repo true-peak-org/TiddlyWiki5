@@ -30,7 +30,7 @@ The app reads the wiki that its own address names, either as a rooted path such 
 
 Only the tiddlers that the publish filter selects are published. The default filter is `[is[tiddler]] -[prefix[$:/]] +[sort[title]]`, so the content tiddlers of the wiki are stored, while the following are kept in the browser only:
 
-* ''System tiddlers'' (`$:/...`). This includes the settings of the wiki: the story view (`$:/view`), the story list (`$:/StoryList`), the navigation address bar setting (`$:/config/Navigation/UpdateAddressBar`), the sidebar, theme and layout settings, and the state of the control panel.
+* ''System tiddlers'' (`$:/...`). This includes the settings of the wiki: the story view (`$:/view`), the story list (`$:/StoryList`), the navigation address bar setting (`$:/config/Navigation/UpdateAddressBar`), the sidebar, theme and layout settings, and the state of the control panel. They are never published, even when a broad publish filter selects them, because each reader has settings of their own.
 * ''Drafts'', recognised by the `draft.of` or `draft.title` field. A draft such as `Draft of 'Contributions'` is an unsaved edit, not content, so it is never published or proposed.
 * ''Plugin-generated tiddlers'': the `Contributions` listing, the legacy `Hive proposals` listing, the transient `(proposal by ...)` and `(reply by ...)` tiddlers, and the tiddlers tagged `Proposed` or `Reply`.
 * ''The configuration of the plugin'': the account, endpoint, category, nesting, publish filter, front end, app url, pull mode, wiki id, the record of the last save and the record of the proposals. These describe the local copy, not the wiki.
