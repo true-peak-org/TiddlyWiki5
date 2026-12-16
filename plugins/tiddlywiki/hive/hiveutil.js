@@ -61,6 +61,48 @@ clear of the limit
 	exports.MIN_REPLY_INTERVAL = 4000;
 
 	/*
+The name of the app in the json_metadata of a post. The identifier is
+versioned with the version of the plugin, so that a reader can tell which
+version of the app published a post. The fallback is used when the plugin
+tiddler is not part of the wiki, for example in a unit test that builds a
+store on a plain wiki
+*/
+	exports.APP_NAME = "tiddlywiki-hive";
+	exports.PLUGIN_VERSION_FALLBACK = "1.0.0";
+
+	/*
+Return the app identifier of a post, such as tiddlywiki-hive/1.0.0. The
+version is read from the info tiddler of the plugin, so that it follows the
+version of the plugin without a second copy
+*/
+	exports.getAppIdentifier = function(wiki) {
+		var tiddler = wiki && wiki.getTiddler ? wiki.getTiddler("$:/plugins/tiddlywiki/hive") : null;
+		if(!tiddler && typeof $tw !== "undefined" && $tw.wiki && $tw.wiki.getTiddler) {
+			tiddler = $tw.wiki.getTiddler("$:/plugins/tiddlywiki/hive");
+		}
+		var version = tiddler && tiddler.fields && tiddler.fields.version;
+		return exports.APP_NAME + "/" + String(version || exports.PLUGIN_VERSION_FALLBACK);
+	};
+
+	/*
+Return the tags of a Hive post from the configured value. Hive tags cannot
+contain whitespace, so the value is split on commas and whitespace, and
+empty and duplicate entries are dropped
+*/
+	exports.parseTagList = function(text) {
+		var tags = [],
+			seen = {};
+		String(text === undefined || text === null ? "" : text).split(/[\s,]+/).forEach(function(tag) {
+			tag = tag.trim();
+			if(tag && !seen[tag]) {
+				seen[tag] = true;
+				tags.push(tag);
+			}
+		});
+		return tags;
+	};
+
+	/*
 Return the wire form of an operation. The extension expects operations as
 ["type",{...}] pairs, without the internal type property in the payload
 */

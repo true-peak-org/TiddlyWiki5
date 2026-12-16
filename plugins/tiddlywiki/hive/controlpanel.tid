@@ -12,10 +12,12 @@ Publishing is always explicit: nothing is sent to the blockchain until you press
 |Account |<$edit-text tiddler="$:/config/tiddlywiki/hive/account" tag="input" default="" placeholder="your Hive account name"/> |
 |Endpoint |<$edit-text tiddler="$:/config/tiddlywiki/hive/rpc" tag="input" default="https://api.hive.blog"/> |
 |Category |<$edit-text tiddler="$:/config/tiddlywiki/hive/category" tag="input" default="tiddlywiki"/> |
+|Tags |<$edit-text tiddler="$:/config/tiddlywiki/hive/tags" tag="input" default="" placeholder="extra Hive tags, separated by spaces or commas"/> |
 |Nesting |<$select tiddler="$:/config/tiddlywiki/hive/nesting" default="path"><option value="path">Nested by parent</option><option value="flat">Flat</option></$select> |
 |Published tiddlers |<$edit-text tiddler="$:/config/tiddlywiki/hive/publish-filter" tag="input" default="[is[tiddler]] -[prefix[$:/]] +[sort[title]]"/> |
 |Front end |<$edit-text tiddler="$:/config/tiddlywiki/hive/front-end" tag="input" default="https://hive.blog"/> |
 |App URL |<$edit-text tiddler="$:/config/tiddlywiki/hive/app-url" tag="input" default="" placeholder="URL of the standalone HTML app that loads from Hive (e.g. via hive-shim)"/> |
+|Canonical URL |<$edit-text tiddler="$:/config/tiddlywiki/hive/canonical-url" tag="input" default="" placeholder="URL of the wiki instance that is the definitive rendering"/> |
 |Pull mode |<$select tiddler="$:/config/tiddlywiki/hive/pull-mode" default="overwrite"><option value="overwrite">Overwrite existing tiddlers</option><option value="merge">Only add missing tiddlers</option></$select> |
 
 !! Publish
@@ -28,7 +30,9 @@ Publishing is always explicit: nothing is sent to the blockchain until you press
 
 Only the tiddlers selected by the publish filter are stored on the chain. System tiddlers are kept in the browser, in an Indexed database per wiki, and restored on the next visit. Settings such as the story view, the story list, the navigation address bar setting, the theme and the sidebar therefore belong to each reader and never become proposals. A reader who has not chosen a story view yet gets the value of `$:/config/HiveStorage/DefaultStoryView` (`classic` by default), which the shell of the wiki sets. Drafts (tiddlers with a `draft.of` or `draft.title` field) are unsaved edits and are never published either. The exception is the `$:/hive/image-registry` tiddler, which is published with the wiki so that the hosted copies of the images travel with it.
 
-The address of the reader of the wiki is stored in the root post as `canonical_url` and remembered locally, so that opening the app at another alias of the same wiki does not change the published bodies. The ''App URL'' above wins when it is set; otherwise the address that the wiki was loaded from is reused.
+The root post declares the app in its metadata as `tiddlywiki-hive/` followed by the version of the plugin, and each reply declares that its body is `markdown`. The ''Tags'' setting is stored in the `tags` of the root post, with the category as the first tag; the tag list is also carried by the replies.
+
+The address of the reader of the wiki is stored in the root post as `canonical_url` and remembered locally, so that opening the app at another alias of the same wiki does not change the published bodies. The ''Canonical URL'' above wins when it is set and declares the instance that is the definitive rendering; then the ''App URL''; otherwise the address that the wiki was loaded from is reused once and persisted with the wiki.
 
 !! Images
 

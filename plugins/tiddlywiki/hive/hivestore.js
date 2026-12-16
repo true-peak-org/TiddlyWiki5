@@ -184,9 +184,56 @@ Return the configuration of the plugin
 			publishFilter: this.getConfigText("publish-filter","[is[tiddler]] -[prefix[$:/]] +[sort[title]]"),
 			frontEnd: this.getConfigText("front-end","https://hive.blog"),
 			appUrl: this.getConfigText("app-url",""),
+			canonicalUrl: this.getConfigText("canonical-url",""),
+			tags: this.getConfigText("tags",""),
 			pullMode: this.getConfigText("pull-mode","overwrite")
 		};
 		return config;
+	};
+
+	/*
+Return the tags that a Hive post of the wiki carries. The category of the
+root post is a tag of the Hive as well, so a root post always names it
+first. The tags of the replies and of the other posts are the configured
+tags only
+*/
+	HiveStore.prototype.getPostTags = function(config,includeCategory) {
+		var tags = util.parseTagList(config.tags);
+		if(includeCategory) {
+			var category = String(config.category || "").trim();
+			if(category) {
+				// The category is the first tag of a Hive post, even when
+				// the configured tags name it further down the list
+				tags = tags.filter(function(tag) {
+					return tag !== category;
+				});
+				tags.unshift(category);
+			}
+		}
+		return tags;
+	};
+
+	/*
+Return the json_metadata of a post: the versioned identifier of the app,
+the markdown format of the body, the address of the reader and the tags that
+the wiki configures, in addition to the payload of the post
+*/
+	HiveStore.prototype.makePostMetadata = function(options) {
+		options = options || {};
+		var metadata = {
+			app: util.getAppIdentifier(this.wiki),
+			format: "markdown"
+		};
+		if(options.canonicalUrl) {
+			metadata.canonical_url = options.canonicalUrl;
+		}
+		if(options.tags && options.tags.length) {
+			metadata.tags = options.tags.slice(0);
+		}
+		if(options.tw5) {
+			metadata.tw5 = options.tw5;
+		}
+		return metadata;
 	};
 
 	/*
@@ -285,9 +332,11 @@ Return the url of a post
 Return the canonical url of a wiki post: the address of the reader, with
 the root post as the path when the app is rooted, or as the root query
 parameter when the app is a standalone file. The address of the reader is
-the configured app url, or the address that the app was loaded from, so
-that the app does not depend on the host that serves it. Tiddler replies
-additionally carry the tiddler title as the uri fragment of the root url
+the configured canonical url, then the configured app url, then the address
+that the wiki remembers, so that the app does not depend on the host that
+serves it and a save does not derive the bodies from the address of the
+browser. Tiddler replies additionally carry the tiddler title as the uri
+fragment of the root url
 */
 	HiveStore.prototype.makeCanonicalUrl = function(config,rootPermlink,fragment,author,baseOverride) {
 		var remote = this.getRemoteState() || {},
@@ -297,7 +346,7 @@ additionally carry the tiddler title as the uri fragment of the root url
 			// of a rooted path, or a different prefix - does not change the
 			// bodies that are published. The configured app url wins, then
 			// the address that the wiki remembers, then the current address
-			base = String(config.appUrl || baseOverride || remote.canonicalUrl || "").trim(),
+			base = String(config.canonicalUrl || config.appUrl || baseOverride || remote.canonicalUrl || "").trim(),
 			origin = "",
 			path = "";
 		try {
@@ -404,7 +453,7 @@ Split a payload into parts that fit within the size limits of Hive
 			// that replies published by earlier versions of the plugin that
 			// did not write a type have the same hash
 			part.hash = util.getPayloadHash(part);
-			if(JSON.stringify({app: "tw5",tw5: part}).length > MAX_METADATA_LENGTH) {
+			if(JSON.stringify({app: util.getAppIdentifier(this.wiki),format: "markdown",tw5: part}).length > MAX_METADATA_LENGTH) {
 			// The fields are too big to be stored in a single reply, drop them
 				part.fields = {};
 				part.hash = util.getPayloadHash(part);
@@ -1218,6 +1267,10 @@ the owner. The callback is invoked with (err,operations,mode)
 			existing = {},
 			index = {},
 			proposed = {},
+			// The tags of the posts: the root post names the category of the
+			// Hive first, the replies carry the configured tags only
+			postTags = this.getPostTags(config,false),
+			rootTags = this.getPostTags(config,true),
 			// The configured account signs the transactions. When it is
 			// not the owner of the wiki, the changes can only be proposed
 			propose = Boolean(owner && String(owner).toLowerCase() !== String(config.account).toLowerCase()),
@@ -1280,7 +1333,7 @@ the owner. The callback is invoked with (err,operations,mode)
 			var tiddler = self.wiki.getTiddler(entry.title),
 				payload = self.getImagePayload(tiddler),
 				parts = self.splitPayload(payload);
-			if(JSON.stringify({app: "tw5",tw5: payload}).length > MAX_METADATA_LENGTH) {
+			if(JSON.stringify({app: util.getAppIdentifier(self.wiki),format: "markdown",tw5: payload}).length > MAX_METADATA_LENGTH) {
 				// The metadata of this tiddler would exceed the limit of a Hive post
 				if(overLimit.indexOf(entry.title) === -1) {
 					overLimit.push(entry.title);
@@ -1312,7 +1365,7 @@ the owner. The callback is invoked with (err,operations,mode)
 						tiddler: tiddler
 					});
 				part.bh = util.hashString(body);
-				var metadata = {app: "tw5",canonical_url: canonicalUrl,tw5: part},
+				var metadata = self.makePostMetadata({canonicalUrl: canonicalUrl,tags: postTags,tw5: part}),
 					remoteHash = existingReply ? self.getTw5Metadata(existingReply) : null;
 				index[entry.title] = {permlink: entry.permlink,parts: part.parts,hash: part.hash,part: part};
 				if(remoteHash) {
@@ -1352,7 +1405,7 @@ the owner. The callback is invoked with (err,operations,mode)
 						permlink: proposalPermlink,
 						title: util.makeTitle("Proposal: " + entry.title),
 						body: util.makeProposalBody(entry.title,{frontEnd: config.frontEnd,canonicalUrl: proposalCanonicalUrl}),
-						json_metadata: JSON.stringify({app: "tw5",canonical_url: proposalCanonicalUrl,tw5: {
+						json_metadata: JSON.stringify(self.makePostMetadata({canonicalUrl: proposalCanonicalUrl,tags: postTags,tw5: {
 							type: "proposal",
 							title: entry.title,
 							text: String(payload.text || ""),
@@ -1361,7 +1414,7 @@ the owner. The callback is invoked with (err,operations,mode)
 							created: payload.created || "",
 							modified: payload.modified || "",
 							hash: payloadHash
-						}})
+						}}))
 					});
 					return;
 				}
@@ -1424,14 +1477,14 @@ the owner. The callback is invoked with (err,operations,mode)
 					// body names the removal, and the wiki itself recognizes
 					// the removal by the metadata
 					body: util.TOMBSTONE_BODY,
-					json_metadata: JSON.stringify({app: "tw5",canonical_url: self.makeCanonicalUrl(config,rootPermlink,metadata.title,undefined,canonicalBase),tw5: {
+					json_metadata: JSON.stringify(self.makePostMetadata({canonicalUrl: self.makeCanonicalUrl(config,rootPermlink,metadata.title,undefined,canonicalBase),tags: postTags,tw5: {
 						type: "tiddler",
 						title: metadata.title,
 						deleted: true,
 						part: metadata.part || 1,
 						parts: metadata.parts || 1,
 						hash: util.hashString("deleted|" + metadata.title)
-					}})
+					}}))
 				});
 			});
 		}
@@ -1462,14 +1515,21 @@ the owner. The callback is invoked with (err,operations,mode)
 		var remoteRoot = rootContent ? self.getTw5Metadata(rootContent) : null,
 			remoteMetadata = rootContent ? self.parseMetadata(rootContent) : null,
 			canonicalUrl = self.makeCanonicalUrl(config,rootPermlink,undefined,undefined,canonicalBase),
+			appIdentifier = util.getAppIdentifier(this.wiki),
+			remoteTags = remoteMetadata && $tw.utils.isArray(remoteMetadata.tags) ? remoteMetadata.tags : [],
 			// A root post that was published before the address of the
-			// reader was stored is edited once, so that the wiki carries
-			// its address on the chain and every device that loads it
+			// reader, the versioned app or the configured tags were stored
+			// is edited once, so that the wiki carries the metadata of the
+			// current version on the chain and every device that loads it
 			// keeps publishing the same bodies
-			needsCanonicalUrl = !(remoteMetadata && remoteMetadata.canonical_url) && /^[a-z][a-z0-9+.-]*:\/\//i.test(canonicalUrl);
+			rootMetadataChanged = !remoteMetadata ||
+				remoteMetadata.app !== appIdentifier ||
+				remoteMetadata.format !== "markdown" ||
+				JSON.stringify(remoteTags) !== JSON.stringify(rootTags) ||
+				(/^[a-z][a-z0-9+.-]*:\/\//i.test(canonicalUrl) && remoteMetadata.canonical_url !== canonicalUrl);
 		// A non owner never touches the root post of the wiki: the root
 		// post can only be broadcast by the account that owns it
-		if(!propose && (!rootContent || !remoteRoot || remoteRoot.hash !== root.hash || needsCanonicalUrl)) {
+		if(!propose && (!rootContent || !remoteRoot || remoteRoot.hash !== root.hash || rootMetadataChanged)) {
 			// The root url carries no uri fragment
 			operations.unshift({
 				type: "comment",
@@ -1479,7 +1539,7 @@ the owner. The callback is invoked with (err,operations,mode)
 				permlink: rootPermlink,
 				title: util.makeTitle(wikiTitle),
 				body: util.makeRootBody(root,{frontEnd: config.frontEnd, appUrl: this.getConfigText("app-url",""), canonicalUrl: canonicalUrl}),
-				json_metadata: JSON.stringify({app: "tw5",canonical_url: canonicalUrl,tw5: root})
+				json_metadata: JSON.stringify(self.makePostMetadata({canonicalUrl: canonicalUrl,tags: rootTags,tw5: root}))
 			});
 		}
 		// Make sure that parents are broadcast before their children
@@ -1864,7 +1924,7 @@ invoked with (err,result)
 					permlink: permlink,
 					title: util.makeTitle(part.title + (part.parts > 1 ? " (" + part.part + "/" + part.parts + ")" : "")),
 					body: body,
-					json_metadata: JSON.stringify({app: "tw5",canonical_url: canonicalUrl,tw5: part})
+					json_metadata: JSON.stringify(self.makePostMetadata({canonicalUrl: canonicalUrl,tags: self.getPostTags(config,false),tw5: part}))
 				});
 			});
 		});
@@ -2425,14 +2485,14 @@ wiki can decide about proposals. The callback is invoked with (err,result)
 			permlink: permlink + "-status",
 			title: util.makeTitle("Status: " + entry.title),
 			body: "> **Note:** The proposal to change the tiddler **" + entry.title + "** was " + status + " by the owner of the wiki (@" + config.account + ").",
-			json_metadata: JSON.stringify({app: "tw5",tw5: {
+			json_metadata: JSON.stringify(this.makePostMetadata({tw5: {
 				type: "proposal-status",
 				status: status,
 				title: entry.title,
 				proposal: permlink,
 				author: entry.author || "",
 				hash: entry.hash || ""
-			}})
+			}}))
 		};
 		this.setStatus("Broadcasting the decision about the proposal to the tiddler " + entry.title + "...");
 		this.broadcastOperations(config,[operation],function(err,results) {
@@ -2730,7 +2790,7 @@ to the root post that was loaded
 					// save publishes do not depend on the alias that the app
 					// happens to be opened at
 					rootMetadata = self.parseMetadata(rootContent),
-					canonicalUrl = (rootMetadata && rootMetadata.canonical_url) || (sameWiki ? previousState.canonicalUrl : "") || self.getRootAddress(config,author,permlink) || "";
+					canonicalUrl = config.canonicalUrl || (rootMetadata && rootMetadata.canonical_url) || (sameWiki ? previousState.canonicalUrl : "") || self.getRootAddress(config,author,permlink) || "";
 				// The previous wiki is only removed once the new root post
 				// and its replies have been read, so that a failed load
 				// leaves the wiki that is loaded in place

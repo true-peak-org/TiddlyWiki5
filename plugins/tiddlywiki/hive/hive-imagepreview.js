@@ -386,7 +386,7 @@ the operations themselves, for the live estimate of the resource credits
 				permlink: "tw5-image-0000000000000000-" + index,
 				title: payload.title,
 				body: "![" + payload.title + "](url)",
-				json_metadata: JSON.stringify({app: "tw5",tw5: part})
+				json_metadata: JSON.stringify(store.makePostMetadata({tw5: part}))
 			};
 			bytes += util.getOperationSize(operation);
 			operations.push(operation);

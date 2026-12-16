@@ -25,6 +25,18 @@ Tests for the Hive storage plugin.
 				expect(util.hashString("HelloThere").length).toBe(16);
 			});
 
+			it("should version the app identifier with the plugin version", function() {
+				var plugin = $tw.wiki.getTiddler("$:/plugins/tiddlywiki/hive"),
+					version = plugin && plugin.fields.version ? plugin.fields.version : util.PLUGIN_VERSION_FALLBACK;
+				expect(util.getAppIdentifier()).toBe("tiddlywiki-hive/" + version);
+			});
+
+			it("should parse a list of Hive tags", function() {
+				expect(util.parseTagList("hive, wiki tiddlywiki")).toEqual(["hive","wiki","tiddlywiki"]);
+				expect(util.parseTagList(" hive  hive ,, ")).toEqual(["hive"]);
+				expect(util.parseTagList("")).toEqual([]);
+			});
+
 			it("should slugify titles", function() {
 				expect(util.slugify("Hello There")).toBe("hello-there");
 				expect(util.slugify("A/B/C")).toBe("a-b-c");
@@ -202,7 +214,9 @@ Tests for the Hive storage plugin.
 						expect(operation.parent_permlink).toBe("tw5_root_1234");
 						expect(operation.type).toBe("comment");
 						var metadata = JSON.parse(operation.json_metadata);
-						expect(metadata.app).toBe("tw5");
+						expect(metadata.app).toBe(util.getAppIdentifier(wiki));
+						expect(metadata.app.indexOf("tiddlywiki-hive/")).toBe(0);
+						expect(metadata.format).toBe("markdown");
 						expect(metadata.tw5.title).toBeDefined();
 					});
 					done();
@@ -254,14 +268,76 @@ Tests for the Hive storage plugin.
 					// The root post is edited once to carry the address
 					expect(operations.length).toBe(1);
 					expect(JSON.parse(operations[0].json_metadata).canonical_url).toBe(canonicalUrl);
-					// A root post that carries the same address is not edited again
-					rootContent = {json_metadata: JSON.stringify({app: "tw5",canonical_url: canonicalUrl,tw5: {type: "root",hash: rootHash,wikiid: "wikiid",index: []}})};
+					// A root post that carries the same metadata is not edited again
+					rootContent = {json_metadata: JSON.stringify({app: util.getAppIdentifier(wiki),format: "markdown",canonical_url: canonicalUrl,tags: ["tiddlywiki"],tw5: {type: "root",hash: rootHash,wikiid: "wikiid",index: []}})};
 					store.buildOperations(config,"someone","wikiid","Test Wiki","tw5_root_1234",rootContent,[],[],function(err2,operations2) {
 						expect(err2).toBeNull();
 						expect(operations2.length).toBe(0);
 						done();
 					});
 				});
+			});
+
+			it("should declare the versioned app and the markdown format", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig();
+				store.buildOperations(config,config.account,"wikiid","Test Wiki","tw5_root_1234",null,[],["HelloThere"],function(err,operations) {
+					expect(err).toBeNull();
+					var root = JSON.parse(operations[0].json_metadata),
+						reply = JSON.parse(operations[1].json_metadata);
+					expect(root.app).toBe(util.getAppIdentifier(wiki));
+					expect(root.app.indexOf("tiddlywiki-hive/")).toBe(0);
+					expect(root.format).toBe("markdown");
+					expect(root.tags).toEqual(["tiddlywiki"]);
+					expect(reply.format).toBe("markdown");
+					done();
+				});
+			});
+
+			it("should apply the configured tags to the posts", function(done) {
+				var store = new HiveStore({wiki: wiki});
+				wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/tags",text: "hive, wiki"}));
+				var config = store.getConfig();
+				store.buildOperations(config,config.account,"wikiid","Test Wiki","tw5_root_1234",null,[],["HelloThere"],function(err,operations) {
+					expect(err).toBeNull();
+					var root = JSON.parse(operations[0].json_metadata),
+						reply = JSON.parse(operations[1].json_metadata);
+					// The category is always the first tag of the root post,
+					// empty and duplicate entries are dropped
+					expect(root.tags).toEqual(["tiddlywiki","hive","wiki"]);
+					expect(reply.tags).toEqual(["hive","wiki"]);
+					done();
+				});
+			});
+
+			it("should update the root post when the tags change", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					canonicalUrl = "https://wiki.example/@someone/tw5_root_1234",
+					rootHash = util.getPayloadHash([]);
+				store.setRemoteState({canonicalUrl: canonicalUrl});
+				wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/tags",text: "hive"}));
+				var config = store.getConfig();
+				config.account = "someone";
+				var rootContent = {json_metadata: JSON.stringify({app: util.getAppIdentifier(wiki),format: "markdown",canonical_url: canonicalUrl,tags: ["tiddlywiki"],tw5: {type: "root",hash: rootHash,wikiid: "wikiid",index: []}})};
+				store.buildOperations(config,"someone","wikiid","Test Wiki","tw5_root_1234",rootContent,[],[],function(err,operations) {
+					expect(err).toBeNull();
+					expect(operations.length).toBe(1);
+					expect(JSON.parse(operations[0].json_metadata).tags).toEqual(["tiddlywiki","hive"]);
+					done();
+				});
+			});
+
+			it("should use the configured canonical url", function() {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig();
+				config.account = "someone";
+				// A standalone instance carries the root in the query
+				config.canonicalUrl = "https://wiki.example/wiki.html";
+				expect(store.makeCanonicalUrl(config,"tw5_root_1234")).toBe("https://wiki.example/wiki.html?root=%40someone%2Ftw5_root_1234");
+				expect(store.makeCanonicalUrl(config,"tw5_root_1234","HelloThere")).toBe("https://wiki.example/wiki.html?root=%40someone%2Ftw5_root_1234#HelloThere");
+				// A rooted instance names the root in its path
+				config.canonicalUrl = "https://wiki.example/@someone/tw5_root_1234";
+				expect(store.makeCanonicalUrl(config,"tw5_root_1234")).toBe("https://wiki.example/@someone/tw5_root_1234");
 			});
 
 			it("should mark the tiddlers that have been removed", function(done) {
