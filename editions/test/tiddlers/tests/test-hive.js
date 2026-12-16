@@ -327,6 +327,21 @@ Tests for the Hive storage plugin.
 				});
 			});
 
+			it("should update the root post when the configured canonical url changes", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					rootHash = util.getPayloadHash([]);
+				wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/canonical-url",text: "https://wiki.example/wiki.html"}));
+				var config = store.getConfig();
+				config.account = "someone";
+				var rootContent = {json_metadata: JSON.stringify({app: util.getAppIdentifier(wiki),format: "markdown",canonical_url: "https://old.example/@someone/tw5_root_1234",tags: ["tiddlywiki"],tw5: {type: "root",hash: rootHash,wikiid: "wikiid",index: []}})};
+				store.buildOperations(config,"someone","wikiid","Test Wiki","tw5_root_1234",rootContent,[],[],function(err,operations) {
+					expect(err).toBeNull();
+					expect(operations.length).toBe(1);
+					expect(JSON.parse(operations[0].json_metadata).canonical_url).toBe("https://wiki.example/wiki.html?root=%40someone%2Ftw5_root_1234");
+					done();
+				});
+			});
+
 			it("should use the configured canonical url", function() {
 				var store = new HiveStore({wiki: wiki}),
 					config = store.getConfig();
