@@ -2529,9 +2529,10 @@ from the wiki id and the title
 			wikiid: wikiId,
 			permlink: permlink,
 			url: this.getUrl(config,permlink,author),
-			// The address that the wiki was opened at is remembered, so
-			// that the bodies name it after the first save
-			canonicalUrl: this.getRootAddress(config,author,permlink) || "",
+			// The configured canonical url, or the address that the wiki
+			// was opened at, is remembered, so that the bodies name it
+			// after the first save
+			canonicalUrl: config.canonicalUrl || this.getRootAddress(config,author,permlink) || "",
 			saved: "",
 			tiddlers: {},
 			proposals: {}
