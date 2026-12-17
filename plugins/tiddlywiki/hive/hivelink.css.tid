@@ -27,3 +27,8 @@ an internal wikilink and is underlined on hover
 	color: var(--tpc-tiddler-link-foreground,#5778d8);
 	text-decoration: underline;
 }
+
+/* The body mode renders the post in place, like a transclusion */
+.tc-hivetransclude {
+	display: inline;
+}

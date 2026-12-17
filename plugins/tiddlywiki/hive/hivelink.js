@@ -208,6 +208,47 @@ afterwards.
 	}
 
 	/*
+	Fetch the body of a Hive post for the body mode of hivelink. The body is
+	the human readable text of the post, not the canonical tiddler payload of
+	the tw5 metadata. The callback is invoked with (err,result), where result
+	carries the body, the root url of the post and whether it is html.
+	options.api can be supplied to share an api instance or to stub it in a test
+	*/
+	exports.loadBody = function(author,permlink,options,callback) {
+		options = options || {};
+		callback = callback || function() {};
+		author = String(author || "").replace(/^@/,"");
+		permlink = String(permlink || "");
+		if(!author || !permlink) {
+			return callback("A Hive link needs an account and a permlink");
+		}
+		var api = options.api || new HiveApi({rpc: options.rpc});
+		api.getContent(author,permlink,function(err,content) {
+			if(err) {
+				return callback(err);
+			}
+			if(!content || !content.author) {
+				return callback("Could not find the Hive post @" + author + "/" + permlink);
+			}
+			var metadata = parseMetadata(content),
+				type = mapContentType(metadata),
+				body = String(content.body === undefined || content.body === null ? "" : content.body);
+			callback(null,{
+				author: author,
+				permlink: permlink,
+				title: metadata.title || ("@" + author + "/" + permlink),
+				body: body,
+				text: body,
+				type: type,
+				isHtml: type === "text/html",
+				canonicalUrl: metadata.canonical_url || "",
+				lastUpdate: content.last_update || "",
+				metadata: metadata
+			});
+		});
+	};
+
+	/*
 	Load a Hive post as a tiddler. options.wiki names the wiki to add the
 	tiddler to, options.rpc the endpoint to talk to. The callback is invoked
 	with (err,title)

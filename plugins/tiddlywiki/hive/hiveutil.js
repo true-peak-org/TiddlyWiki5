@@ -1206,4 +1206,404 @@ frame
 		});
 	};
 
+	/*
+Return the title named by the uri fragment of the reader address. A
+TiddlyWiki fragment may carry the anchor after a colon, and the title is
+percent-encoded in the address.
+*/
+	exports.getFragmentTitle = function(hash) {
+		var value = String(hash === undefined || hash === null ? "" : hash);
+		if(value.charAt(0) === "#") {
+			value = value.substring(1);
+		}
+		if(!value) {
+			return "";
+		}
+		var colon = value.indexOf(":");
+		if(colon !== -1) {
+			value = value.substring(0,colon);
+		}
+		try {
+			value = decodeURIComponent(value);
+		} catch(e) {}
+		return value.trim();
+	};
+
+	/*
+Return the title named by the path of a rooted reader address, for
+example /hive/@author/permlink/My%20Tiddler. The path after the root post
+is the tiddler title, so that a tiddler can be named without a uri
+fragment or a query parameter. Returns an empty string when the path
+names only the root post.
+*/
+	exports.getPathTitle = function(pathname) {
+		var path = String(pathname === undefined || pathname === null ? "" : pathname).replace(/\/+$/,""),
+			match = /\/@[^/]+\/[^/?#]+\/(.+)$/.exec(path);
+		if(!match) {
+			return "";
+		}
+		var value = match[1];
+		try {
+			value = decodeURIComponent(value);
+		} catch(e) {}
+		return value.trim();
+	};
+
+	/*
+Return the key of a Hive post in the map of fetched post bodies. The
+author is case insensitive on the chain, so it is normalized here as well
+*/
+	exports.getHivePostKey = function(author,permlink) {
+		return String(author || "").replace(/^@/,"").toLowerCase() + "/" + String(permlink || "").replace(/^@/,"");
+	};
+
+	/*
+Parse a call of the hivelink procedure and decide whether it asks for
+the body of the post to be transcluded instead of rendered as a link.
+Returns {author,permlink,transclude} or null when the call does not name
+a post. The transclusion mode is named by the word "transclude", "inline"
+or "body" as a bare argument or as a named argument, for example
+
+	<<hivelink accountId permlink "Label" transclude:"yes">>
+	<<hivelink accountId permlink transclude>>
+	<<hivetransclude accountId permlink>>
+*/
+	exports.parseHiveLinkCall = function(text) {
+		var body = String(text === undefined || text === null ? "" : text).trim(),
+			tokens = body.match(/(?:"[^"]*"|'[^']*'|\[\[[^\]]*\]\]|\S+)/g) || [];
+		if(tokens.length < 2) {
+			return null;
+		}
+		var author = tokens[0].replace(/^"|"$/g,"").replace(/^@/,""),
+			permlink = tokens[1].replace(/^"|"$/g,"").replace(/^@/,""),
+			transclude = /(?:^|\s)(?:mode\s*[:=]\s*)?["']?(?:transclude|inline|body)["']?(?=\s|$)/i.test(body) ||
+				/(?:^|\s)transclude\s*[:=]\s*["']?(?:yes|true|inline|body)["']?(?=\s|$)/i.test(body);
+		if(!author || !permlink) {
+			return null;
+		}
+		return {author: author,permlink: permlink,transclude: transclude};
+	};
+
+	/*
+Return the references of a piece of text that ask for the body of a Hive
+post to be transcluded. The accepted forms are
+
+	<<hivetransclude accountId permlink>>
+	<<hivelink accountId permlink ... transclude ...>>
+
+Each reference is returned as {author,permlink,key}.
+*/
+	exports.collectHivePostReferences = function(text) {
+		var source = String(text === undefined || text === null ? "" : text),
+			refs = [],
+			seen = Object.create(null),
+			add = function(author,permlink) {
+				author = String(author || "").replace(/^@/,"");
+				permlink = String(permlink || "").replace(/^@/,"");
+				var key = exports.getHivePostKey(author,permlink);
+				if(author && permlink && !seen[key]) {
+					seen[key] = true;
+					refs.push({author: author,permlink: permlink,key: key});
+				}
+			},
+			match;
+		var include = /<<hivetransclude\s+@?([^\s>"'=]+)\s+@?([^\s>"'=]+)[\s\S]*?>>/g;
+		while((match = include.exec(source))) {
+			add(match[1],match[2]);
+		}
+		var link = /<<hivelink\s+([\s\S]*?)>>/g;
+		while((match = link.exec(source))) {
+			var parsed = exports.parseHiveLinkCall(match[1]);
+			if(parsed && parsed.transclude) {
+				add(parsed.author,parsed.permlink);
+			}
+		}
+		return refs;
+	};
+
+	/*
+Collect the Hive post references that the transclusion chain of a
+tiddler reaches, including the references of the tiddlers that it
+transcludes transitively
+*/
+	exports.collectTiddlerHivePostReferences = function(wiki,title) {
+		var refs = [],
+			seenTitles = Object.create(null),
+			seenRefs = Object.create(null),
+			queue = [String(title || "")];
+		while(queue.length) {
+			var name = queue.shift();
+			if(!name || seenTitles[name]) {
+				continue;
+			}
+			seenTitles[name] = true;
+			var tiddler = wiki.getTiddler(name);
+			if(!tiddler) {
+				continue;
+			}
+			var text = String(tiddler.fields.text || "");
+			exports.collectHivePostReferences(text).forEach(function(ref) {
+				if(!seenRefs[ref.key]) {
+					seenRefs[ref.key] = true;
+					refs.push(ref);
+				}
+			});
+			exports.collectTranscludedTitles(text).forEach(function(candidate) {
+				if(!seenTitles[candidate] && wiki.getTiddler(candidate)) {
+					queue.push(candidate);
+				}
+			});
+		}
+		return refs;
+	};
+
+	/*
+Collect the titles that the transclusion markup of a piece of text may
+refer to. Both ordinary transclusions ({{Title}}) and filtered
+transclusions ({{{Title}}}) are recognized, including the [[Title]]
+titles of a filter expression.
+*/
+	exports.collectTranscludedTitles = function(text) {
+		var source = String(text === undefined || text === null ? "" : text),
+			titles = [],
+			match,
+			add = function(value) {
+				value = String(value === undefined || value === null ? "" : value).trim();
+				if(value && titles.indexOf(value) === -1) {
+					titles.push(value);
+				}
+			};
+		var triple = /\{\{\{([\s\S]*?)\}\}\}/g;
+		while((match = triple.exec(source))) {
+			var inner = match[1].trim();
+			add(inner);
+			var brackets = /\[\[([\s\S]+?)\]\]/g,bracket;
+			while((bracket = brackets.exec(inner))) {
+				add(bracket[1]);
+			}
+			inner.split(/[\s\[\]{}()|+!<>~]+/).forEach(add);
+		}
+		var double = /\{\{(?!\{)([^{}]*?)\}\}/g;
+		while((match = double.exec(source))) {
+			var ref = match[1].trim(),
+				title = ref,
+				template = title.indexOf("||");
+			if(template !== -1) {
+				title = title.slice(0,template).trim();
+			}
+			var field = title.indexOf("!!");
+			if(field !== -1) {
+				title = title.slice(0,field).trim();
+			}
+			var single = title.indexOf("|");
+			if(single !== -1) {
+				title = title.slice(0,single).trim();
+			}
+			if(title && title.charAt(0) !== "$" && title.charAt(0) !== "!") {
+				add(title);
+			}
+		}
+		var widget = /<\$transclude\b[^>]*\btiddler\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi;
+		while((match = widget.exec(source))) {
+			add(match[2] || match[3] || match[4] || "");
+		}
+		var image = /\[img(?:\s+[^\]]*)?\[([^\]]+)\]\]/g;
+		while((match = image.exec(source))) {
+			add(match[1]);
+		}
+		return titles;
+	};
+
+	/*
+Resolve the text of a tiddler by expanding the transclusions of its body,
+including a chain of a tiddler that transcludes the next one. Returns
+{title,text,isHtml,type,found}. isHtml is true when the tiddler itself is
+text/html, or when the body of the tiddler consists only of transclusions
+that resolve to an HTML tiddler. The caller can use that to load an HTML
+application into the top frame instead of the story of the wiki.
+*/
+	exports.expandTiddlerTransclusions = function(wiki,title,options) {
+		options = options || {};
+		var posts = options.posts || {};
+		var isHtmlType = function(type) {
+			return /^text\/html\b/i.test(String(type || ""));
+		};
+		var resolveReference = function(inner,triple) {
+			var result = [];
+			if(triple) {
+				var trimmed = inner.trim(),
+					candidates = [];
+				var add = function(value) {
+					value = String(value || "").trim();
+					if(value && candidates.indexOf(value) === -1) {
+						candidates.push(value);
+					}
+				};
+				add(trimmed);
+				var bracket = /^\[\[([\s\S]+?)\]\]$/.exec(trimmed);
+				if(bracket) {
+					add(bracket[1]);
+				}
+				var brackets = /\[\[([\s\S]+?)\]\]/g,match;
+				while((match = brackets.exec(trimmed))) {
+					add(match[1]);
+				}
+				trimmed.split(/[\s\[\]{}()|+!<>~]+/).forEach(add);
+				candidates.forEach(function(candidate) {
+					if(wiki.getTiddler(candidate) && result.indexOf(candidate) === -1) {
+						result.push(candidate);
+					}
+				});
+			} else {
+				var title = inner.trim(),
+					template = title.indexOf("||");
+				if(template !== -1) {
+					title = title.slice(0,template).trim();
+				}
+				var field = title.indexOf("!!");
+				if(field !== -1) {
+					title = title.slice(0,field).trim();
+				}
+				var single = title.indexOf("|");
+				if(single !== -1) {
+					title = title.slice(0,single).trim();
+				}
+				if(title && title.charAt(0) !== "$" && title.charAt(0) !== "!" && wiki.getTiddler(title)) {
+					result.push(title);
+				}
+			}
+			return result;
+		};
+		var expand = function(name,stack) {
+			var tiddler = wiki.getTiddler(String(name || ""));
+			if(!tiddler) {
+				return {title: name,text: "",isHtml: false,type: "",found: false};
+			}
+			if(stack.indexOf(name) !== -1) {
+				return {title: name,text: "",isHtml: false,type: tiddler.fields.type || "text/vnd.tiddlywiki",found: true,cycle: true};
+			}
+			var nextStack = stack.concat([name]),
+				type = String(tiddler.fields.type || "text/vnd.tiddlywiki"),
+				ownHtml = isHtmlType(type),
+				source = String(tiddler.fields.text || ""),
+				referencedHtml = false;
+			if(ownHtml) {
+			// The body of an html tiddler is an application document,
+			// not wikitext: it is kept as it is
+				return {title: name,text: source,isHtml: true,type: type,found: true};
+			}
+			// Hive posts that are transcluded with the body mode of
+			// hivelink are replaced by their body text first
+			var hiveCall = /<<hivetransclude\s+@?([^\s>"'=]+)\s+@?([^\s>"'=]+)[\s\S]*?>>|<<hivelink\s+([\s\S]*?)>>/g;
+			var withHive = source.replace(hiveCall,function(match,incAuthor,incPermlink,linkBody) {
+				var ref = null;
+				if(incAuthor) {
+					ref = {author: incAuthor,permlink: incPermlink,transclude: true};
+				} else {
+					ref = exports.parseHiveLinkCall(linkBody);
+					if(!ref || !ref.transclude) {
+						return match;
+					}
+				}
+				var post = posts[exports.getHivePostKey(ref.author,ref.permlink)];
+				if(!post) {
+					return match;
+				}
+				referencedHtml = referencedHtml || (post.isHtml !== undefined ? post.isHtml : isHtmlType(post.type));
+				return String(post.text || post.body || "");
+			});
+			var pattern = /\{\{\{([\s\S]*?)\}\}\}|\{\{(?!\{)([^{}]*?)\}\}/g;
+			var expanded = withHive.replace(pattern,function(match,triple,double) {
+				var refs = resolveReference(triple !== undefined ? triple : double,triple !== undefined);
+				if(!refs.length) {
+					return match;
+				}
+				var output = "";
+				refs.forEach(function(ref) {
+					var child = expand(ref,nextStack);
+					if(child.found && !child.cycle) {
+						referencedHtml = referencedHtml || child.isHtml;
+						output += child.text;
+					} else if(child.cycle) {
+						output += match;
+					}
+				});
+				return output;
+			});
+			var outside = source
+				.replace(/<<hivetransclude\s+[^>]*>>|<<hivelink\s+[\s\S]*?>>/g,function(match,linkBody) {
+					if(!linkBody) {
+						return "";
+					}
+					var parsed = exports.parseHiveLinkCall(linkBody);
+					return parsed && parsed.transclude ? "" : match;
+				})
+				.replace(/\{\{\{[\s\S]*?\}\}\}|\{\{(?!\{)[^{}]*?\}\}/g,"").trim();
+			return {
+				title: name,
+				text: expanded,
+				isHtml: ownHtml || (referencedHtml && outside === ""),
+				type: type,
+				found: true
+			};
+		};
+		return expand(title,[]);
+	};
+
+	/*
+Select the replies that hold the requested tiddler and the tiddlers that
+its transclusions depend on. The payload of a tiddler may be split over
+several replies, so every part of a selected title is kept. Returns the
+selected subset of the replies, in their original order.
+*/
+	exports.selectTiddlerReplies = function(replies,targetTitle) {
+		var parts = Object.create(null),
+			parseMetadata = function(reply) {
+				var metadata = reply && reply.json_metadata;
+				if(typeof metadata === "string") {
+					try {
+						metadata = JSON.parse(metadata);
+					} catch(e) {
+						metadata = null;
+					}
+				}
+				return metadata && metadata.tw5 ? metadata.tw5 : null;
+			};
+		(replies || []).forEach(function(reply) {
+			var tw5 = parseMetadata(reply);
+			if(!exports.isTiddlerMetadata(tw5) || !tw5.title) {
+				return;
+			}
+			var title = String(tw5.title);
+			if(!parts[title]) {
+				parts[title] = [];
+			}
+			parts[title].push(tw5);
+		});
+		var queue = [String(targetTitle || "")],
+			included = Object.create(null);
+		while(queue.length) {
+			var title = queue.shift();
+			if(!title || included[title]) {
+				continue;
+			}
+			included[title] = true;
+			var entries = (parts[title] || []).slice(0).sort(function(a,b) {
+					return (a.part || 1) - (b.part || 1);
+				}),
+				text = entries.map(function(entry) {
+					return entry.text || "";
+				}).join("");
+			exports.collectTranscludedTitles(text).forEach(function(candidate) {
+				if(parts[candidate] && !included[candidate]) {
+					queue.push(candidate);
+				}
+			});
+		}
+		return (replies || []).filter(function(reply) {
+			var tw5 = parseMetadata(reply);
+			return Boolean(tw5 && tw5.title && included[String(tw5.title)]);
+		});
+	};
+
 })();

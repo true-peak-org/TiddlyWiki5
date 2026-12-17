@@ -35,6 +35,16 @@ Clicking the link loads the post from the Hive blockchain and opens it in the st
 
 When the wiki is saved to Hive, the ''hivelink'' calls are published as ordinary links to the Hive front-end: `<<hivelink accountId permlink "Caption">>` becomes the markdown link `[Caption](https://hive.blog/accountId/permlink)` in the body of the post.
 
+! Transcluding a post body
+
+The ''hivetransclude'' variant fetches the body of a post and renders it where the call appears, instead of showing a link:
+
+```
+<<hivetransclude accountId permlink>>
+```
+
+It can also be selected with the ''transclude'' parameter of ''hivelink'': `<<hivelink accountId permlink "Caption" "no" "yes">>` or `<<hivelink accountId permlink transclude:"yes">>`. The body is parsed as wikitext, or as html when the post declares the html format. It is not stored as a tiddler, so ''Save to Hive'' never publishes it.
+
 ! Notes
 
 * Publishing is always explicit: nothing is sent to the blockchain until you press the ''Save to Hive'' button.

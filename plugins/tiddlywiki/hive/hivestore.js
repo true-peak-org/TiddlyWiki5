@@ -567,6 +567,18 @@ Return the tiddlers in an order in which parents come before their children
 	};
 
 	/*
+Retrieve only the direct replies of a post. A reader that asks for a single
+tiddler needs the tiddler replies of the root post only: the published
+tiddlers are all direct replies, and the children of a tiddler are comments
+and proposals that the reader does not need
+*/
+	HiveStore.prototype.getRootReplies = function(author,permlink,callback) {
+		this.api.getReplies(author,permlink,function(err,replies) {
+			callback(err,replies || []);
+		});
+	};
+
+	/*
 Retrieve all the replies of a post, including the replies of the replies.
 The Hive api only returns the direct replies of a post, so the replies that
 have children of their own have to be fetched as well
@@ -2681,8 +2693,10 @@ fragment is dropped, because another wiki opens at its home tiddler
 		}
 		var pathname = current.pathname,
 			search = current.search;
-		if(/\/@[^/]+\/[^/]+\/?$/.test(pathname)) {
-			pathname = pathname.replace(/\/@[^/]+\/[^/]+\/?$/,"/" + root);
+		// A rooted address may carry the title of a tiddler after the root
+		// post. The whole tail is replaced when the reader loads another wiki.
+		if(/\/@[^/]+\/[^/]+(?:\/.+)?\/?$/.test(pathname)) {
+			pathname = pathname.replace(/\/@[^/]+\/[^/]+(?:\/.+)?\/?$/,"/" + root);
 		} else {
 			// Keep the other query parameters, but replace an earlier root
 			var params = search ? search.substring(1).split("&").filter(function(param) {
@@ -2725,7 +2739,8 @@ address of a new wiki: the root post is pinned to that address and nothing
 is loaded. options.replace removes the tiddlers of the previous wiki before
 the new wiki is applied, so that a load from the control panel replaces the
 wiki instead of merging the two. options.navigate updates the address bar
-to the root post that was loaded
+to the root post that was loaded. options.tiddler selects one tiddler and
+the tiddlers that its transclusions depend on instead of the whole wiki
 */
 	HiveStore.prototype.load = function(permlink,options,callback) {
 		var self = this,
@@ -2779,10 +2794,21 @@ to the root post that was loaded
 			// The permlink of the root post names the parent of the replies
 			// that reply to the wiki itself
 			metadata.rootPermlink = permlink;
-			self.getAllReplies(author,permlink,function(err,replies) {
+			// A selective reader only needs the tiddler replies of the root
+			// post. Using the shallow call also avoids a request for the
+			// children of every tiddler that the service worker filtered out
+			var getReplies = options.tiddler ? self.getRootReplies : self.getAllReplies;
+			getReplies.call(self,author,permlink,function(err,replies) {
 				if(err) {
 					self.setStatus("");
 					return callback(err);
+				}
+				// A reader that asks for a single tiddler only applies that
+				// tiddler and the tiddlers that its transclusions depend on.
+				// The service worker filters the replies already; this keeps
+				// the same behaviour when the wiki is loaded without it.
+				if(options.tiddler) {
+					replies = util.selectTiddlerReplies(replies,options.tiddler);
 				}
 				var previousState = self.getRemoteState() || {},
 					sameWiki = previousState.wikiid === metadata.wikiid,

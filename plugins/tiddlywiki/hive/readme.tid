@@ -28,6 +28,8 @@ Loading reads the root post and all of its replies and replaces the tiddlers of 
 
 The app reads the wiki that its own address names, either as a rooted path such as `/@author/permlink` or with the `?root=@author/permlink` query. When that root post does not exist yet, the app keeps its tiddlers as the starting content of a new wiki at that address and alerts the reader: saving the wiki publishes the root post there.
 
+A rooted path can continue with the encoded title of one tiddler, for example `/hive/@author/permlink/My%20Tiddler` (the same title can be given as `#My%20Tiddler`). The reader then applies only that tiddler and the tiddlers that its transclusions depend on, instead of the whole wiki. The shim serves an `text/html` target, or a chain of transclusions that resolves to one, as the document of the page; other tiddlers open in the story of the wiki. The service worker filters the replies of the root post to the same subset, and the plugin applies the filter itself when the reader runs without the service worker.
+
 !! What is stored on the chain
 
 Only the tiddlers that the publish filter selects are published. The default filter is `[is[tiddler]] -[prefix[$:/]] +[sort[title]]`, so the content tiddlers of the wiki are stored, while the following are kept in the browser only:

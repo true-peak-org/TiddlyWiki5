@@ -20,9 +20,18 @@ exports.synchronous = true;
 /*
 Return the root post of the wiki from the address of the app: an explicit
 ?root=@author/permlink query, or a rooted path such as /@author/permlink
-or /hive/@author/permlink. The shell of the app may also set
-$tw.boot.hiveRoot before the boot.
+or /hive/@author/permlink. A path may continue with the title of a tiddler,
+for example /hive/@author/permlink/My%20Tiddler. The shell of the app may
+also set $tw.boot.hiveRoot before the boot.
 */
+function decodeTitle(value) {
+	try {
+		return decodeURIComponent(value);
+	} catch(err) {
+		return value;
+	}
+}
+
 function getRoot() {
 	if($tw.boot.hiveRoot) {
 		return $tw.boot.hiveRoot;
@@ -40,11 +49,113 @@ function getRoot() {
 		}
 	}
 	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
-		match = /\/@([^/]+)\/([^/?#]+)$/.exec(path);
+		match = /\/@([^/]+)\/([^/?#]+)(?:\/(.+))?$/.exec(path);
 	if(match) {
-		return {author: match[1],permlink: match[2]};
+		return {author: match[1],permlink: match[2],tiddler: match[3] ? decodeTitle(match[3]).trim() : ""};
 	}
 	return null;
+}
+
+/*
+Return the tiddler that the address names: the path after the root post,
+when the app is served in a rooted mode, or the uri fragment. The path is
+preferred, so that the same address works before the wiki boots and when
+the tiddler is an html application that the shim serves at the top level
+*/
+function getTarget(root) {
+	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
+		match = /\/@[^/]+\/[^/?#]+\/(.+)$/.exec(path);
+	if(match) {
+		return decodeTitle(match[1]).trim();
+	}
+	if(root && root.tiddler) {
+		return root.tiddler;
+	}
+	if($tw.locationHash && $tw.locationHash.length > 1) {
+		var hash = $tw.locationHash.substr(1),
+			split = hash.indexOf(":"),
+			value = (split === -1 ? hash : hash.substr(0,split)).trim();
+		return value ? $tw.utils.decodeURIComponentSafe(value) : "";
+	}
+	return "";
+}
+
+/*
+Return the address of the root post of the wiki in the current address
+bar. An html application that replaces the wiki document has to resolve
+its relative assets against the root post, not against the path of the
+tiddler that was asked for
+*/
+function getBaseHref() {
+	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
+		match = /\/@[^/]+\/[^/?#]+/.exec(path);
+	if(match) {
+		return location.origin + path.substring(0,match.index + match[0].length) + "/";
+	}
+	return location.href.split("#")[0];
+}
+
+/*
+Inject the base of the reader into an html application that does not name
+one already, so that its relative resources keep working when it is
+loaded from a tiddler path
+*/
+function withBase(html) {
+	if(/<base\b/i.test(String(html))) {
+		return html;
+	}
+	var base = getBaseHref().replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;"),
+		tag = '<base href="' + base + '">';
+	if(/<head\b[^>]*>/i.test(String(html))) {
+		return String(html).replace(/<head\b[^>]*>/i,function(match) {
+			return match + tag;
+		});
+	}
+	return tag + String(html);
+}
+
+/*
+Fetch the bodies of the Hive posts that the tiddler transcludes in body
+mode. The bodies are needed before the story is opened, so that an html
+post can replace the document instead of appearing as a tiddler
+*/
+function loadTranscludedPosts(text,config,callback) {
+	var HiveLink = require("$:/plugins/tiddlywiki/hive/hivelink.js"),
+		util = require("$:/plugins/tiddlywiki/hive/hiveutil.js"),
+		refs = util.collectHivePostReferences(text).slice(0,20),
+		posts = {},
+		pending = refs.length;
+	if(!pending) {
+		return callback(null,posts);
+	}
+	refs.forEach(function(ref) {
+		HiveLink.loadBody(ref.author,ref.permlink,{rpc: config.rpc},function(err,result) {
+			if(!err && result) {
+				posts[util.getHivePostKey(ref.author,ref.permlink)] = result;
+			}
+			pending--;
+			if(pending === 0) {
+				callback(null,posts);
+			}
+		});
+	});
+}
+
+/*
+Replace the document with an html application that was loaded into a
+tiddler. The document stays on the origin of the shim, so that the
+application keeps its real origin, its storage and the Hive Keychain
+extension
+*/
+function showHtmlApplication(html) {
+	try {
+		document.open();
+		document.write(withBase(html));
+		document.close();
+		return true;
+	} catch(err) {
+		return false;
+	}
 }
 
 exports.startup = function() {
@@ -54,6 +165,8 @@ exports.startup = function() {
 	}
 	var HiveStore = require("$:/plugins/tiddlywiki/hive/hivestore.js").HiveStore,
 		HiveApi = require("$:/plugins/tiddlywiki/hive/hiveapi.js").HiveApi,
+		util = require("$:/plugins/tiddlywiki/hive/hiveutil.js"),
+		target = getTarget(root),
 		store = new HiveStore({wiki: $tw.wiki}),
 		config = store.getConfig();
 	store.api = new HiveApi({rpc: config.rpc});
@@ -78,7 +191,7 @@ exports.startup = function() {
 		}
 	});
 	// The keychain is not needed for loading
-	store.load("@" + root.author + "/" + root.permlink,{createIfMissing: true},function(err,result) {
+	store.load("@" + root.author + "/" + root.permlink,{createIfMissing: true,tiddler: target},function(err,result) {
 		if(err) {
 			store.setStatus("Error: " + err);
 			$tw.utils.error("Hive: " + err);
@@ -115,23 +228,38 @@ exports.startup = function() {
 		});
 		// The doc tiddlers of the plugin cannot be deleted because they
 		// live inside the plugin, but the story of the shell opens them.
-		// Open the tiddler that the uri fragment of the rooted url
-		// names - the core has opened it from the hash at startup, and
-		// this callback would otherwise replace the story with the home
-		// tiddler. Without a fragment, or when the tiddler of the
-		// fragment was not published, the home tiddler is opened
-		var target = null;
-		if($tw.locationHash && $tw.locationHash.length > 1) {
-			var hash = $tw.locationHash.substr(1),
-				split = hash.indexOf(":");
-			target = $tw.utils.decodeURIComponentSafe((split === -1 ? hash : hash.substr(0,split)).trim());
+		// Open the tiddler that the rooted address or the uri fragment
+		// names - the core has opened a fragment at startup, and this
+		// callback would otherwise replace the story with the home
+		// tiddler. Without a target, or when the tiddler was not
+		// published, the home tiddler is opened. When the target or the
+		// chain of its transclusions resolves to an html application, the
+		// application is loaded into the top frame instead
+		var finish = function() {
+			var open = target && $tw.wiki.getTiddler(target) ? [target] : ($tw.wiki.getTiddler("Home") ? ["Home"] : []);
+			$tw.wiki.addTiddler({title: "$:/DefaultTiddlers",text: $tw.utils.stringifyList(open)});
+			$tw.wiki.addTiddler({title: "$:/StoryList",list: open});
+			// Pin the location of the wiki in the settings, so that a save
+			// operates on this wiki and a load with an empty field reloads it
+			$tw.wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/permalink",text: "@" + root.author + "/" + root.permlink}));
+			$tw.utils.log("Hive: " + store.getStatusText());
+		};
+		if(target) {
+			var first = util.expandTiddlerTransclusions($tw.wiki,target);
+			if(first && first.found) {
+				// The posts that the chain transcludes in body mode are
+				// fetched before the story is opened, so that an html post
+				// can take over the document
+				loadTranscludedPosts(first.text,config,function(err,posts) {
+					var resolved = util.expandTiddlerTransclusions($tw.wiki,target,{posts: posts || {}});
+					if(resolved && resolved.isHtml && showHtmlApplication(resolved.text)) {
+						return;
+					}
+					finish();
+				});
+				return;
+			}
 		}
-		var open = target && $tw.wiki.getTiddler(target) ? [target] : ($tw.wiki.getTiddler("Home") ? ["Home"] : []);
-		$tw.wiki.addTiddler({title: "$:/DefaultTiddlers",text: $tw.utils.stringifyList(open)});
-		$tw.wiki.addTiddler({title: "$:/StoryList",list: open});
-		// Pin the location of the wiki in the settings, so that a save
-		// operates on this wiki and a load with an empty field reloads it
-		$tw.wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/permalink",text: "@" + root.author + "/" + root.permlink}));
-		$tw.utils.log("Hive: " + store.getStatusText());
+		finish();
 	});
 };

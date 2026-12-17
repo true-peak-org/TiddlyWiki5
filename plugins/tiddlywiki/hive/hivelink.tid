@@ -3,7 +3,15 @@ tags: $:/tags/Macro
 caption: hivelink
 type: text/vnd.tiddlywiki
 
-\procedure hivelink(accountId,permlink,label,canonical:"no")
+\procedure hivetransclude(accountId,permlink)
+<$hivetransclude author=<<accountId>> permlink=<<permlink>>/>
+\end
+
+\procedure hivelink(accountId,permlink,label,canonical:"no",transclude:"no")
+<$list filter="[<transclude>lowercase[]match[yes]] [<transclude>lowercase[]match[true]] [<transclude>lowercase[]match[inline]] [<transclude>lowercase[]match[body]]" variable="hive-body-mode">
+<$hivetransclude author=<<accountId>> permlink=<<permlink>>/>
+</$list>
+<$list filter="[<transclude>lowercase[]!match[yes]!match[true]!match[inline]!match[body]]" variable="hive-link-mode">
 <$reveal type="nomatch" text=<<label>> default="">
 <$button class="tc-btn-invisible tc-hivelink" tooltip="Load the post from the Hive blockchain as a tiddler">
 <$action-hivelink action="link" author=<<accountId>> permlink=<<permlink>> canonical=<<canonical>>/>
@@ -16,6 +24,7 @@ type: text/vnd.tiddlywiki
 <$text text=<<permlink>>/>
 </$button>
 </$reveal>
+</$list>
 \end
 
 The `<<hivelink>>` procedure renders a button that is displayed as a hyperlink. Clicking it loads the Hive post at @@accountId/permlink as a tiddler of this wiki. Call it with the account and the permlink of the post:
@@ -30,12 +39,25 @@ or with an explicit label:
 * permlink: the permlink of the post (or of the root post of the wiki: the replies are loaded with it)
 * label: optional label of the link, defaults to the permlink
 * canonical: optional, "yes" opens the ''canonical_url'' of the post instead of loading it if the post carries one
+* transclude: optional, "yes" (also "true", "inline" or "body") renders the body of the post in place instead of a link; see <<hivetransclude>>
 
-* The loaded tiddler carries the tag ''$:/hive/external'', which the publish filter excludes, so that ''Save to Hive'' ignores it.
-* If the tiddler is already present then the version of the post is checked (the ''last_update'' attribute of its replies) and the tiddler is only reloaded when the post was updated afterwards.
-* The type of the tiddler is guided by the type declared in the ''json_metadata'' of the post; markdown is the default and anything that declares html (mixed html/markdown included) is served as ''text/html''.
+The optional ''canonical'' parameter is ''yes'' or ''no'' (the default is ''no''): when the post carries a ''canonical_url'' in its ''json_metadata'' and ''canonical'' is "yes", the click opens that reader url instead of loading the post locally.
 
-* The loaded tiddler carries the tag ''$:/hive/external'', which the publish filter excludes, so that ''Save to Hive'' ignores it.
-* If the tiddler is already present then the version of the post is checked (the ''last_update'' attribute of its replies) and the tiddler is only reloaded when the post was updated afterwards.
-* The type of the tiddler is guided by the type declared in the ''json_metadata'' of the post; markdown is the default and anything that declares html (mixed html/markdown included) is served as ''text/html''.
-* The optional ''label'' parameter names the link. The optional ''canonical'' parameter is ''yes'' or ''no'' (the default is ''no''): when the post carries a ''canonical_url'' in its json_metadata and ''canonical'' is "yes", the click opens that reader url instead of loading the post locally.
+The loaded tiddler carries the tag ''$:/hive/external'', which the publish filter excludes, so that ''Save to Hive'' ignores it. If the tiddler is already present then the version of the post is checked (the ''last_update'' attribute of its replies) and the tiddler is only reloaded when the post was updated afterwards. The type of the tiddler is guided by the type declared in the ''json_metadata'' of the post; markdown is the default and anything that declares html (mixed html/markdown included) is served as ''text/html''.
+
+!! Transcluding the body of a post
+
+The transclusion variant fetches the body of the post and renders it where the call appears, without adding a tiddler to the wiki:
+
+```
+<<hivetransclude harvestmoon299 tw5-my-wiki-37d8cc783005062a>>
+```
+
+It is also available as a parameter of `<<hivelink>>`:
+
+```
+<<hivelink harvestmoon299 tw5-my-wiki-37d8cc783005062a "Label" "no" "yes">>
+<<hivelink harvestmoon299 tw5-my-wiki-37d8cc783005062a transclude:"yes">>
+```
+
+The body is parsed as wikitext, or as raw html when the post declares the html format. A post that cannot be fetched is reported in place.

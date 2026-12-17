@@ -65,6 +65,11 @@ Tests for the Hive storage plugin.
 				expect(util.getRoot({search: "",pathname: "/@alice/from-path/"})).toEqual({author: "alice",permlink: "from-path"});
 			});
 
+			it("should ignore a tiddler title that follows the root post", function() {
+				expect(util.getRoot({search: "",pathname: "/hive/@alice/from-path/myapp-1-0"})).toEqual({author: "alice",permlink: "from-path"});
+				expect(util.getRoot({search: "",pathname: "/hive/wiki/@alice/from-path/My%20App"})).toEqual({author: "alice",permlink: "from-path"});
+			});
+
 			it("should return null for an address that names no wiki", function() {
 				expect(util.getRoot({search: "",pathname: "/hive/wiki"})).toBeNull();
 			});

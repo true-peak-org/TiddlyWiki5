@@ -61,7 +61,9 @@ function getRoot() {
 		}
 	}
 	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
-		match = /\/@([^/]+)\/([^/?#]+)$/.exec(path);
+		// A tiddler title may follow the root post in the path. It names one
+		// tiddler of the wiki, not another part of the address of the root.
+		match = /\/@([^/]+)\/([^/?#]+)(?:\/(.+))?$/.exec(path);
 	if(match) {
 		return {author: match[1],permlink: match[2]};
 	}

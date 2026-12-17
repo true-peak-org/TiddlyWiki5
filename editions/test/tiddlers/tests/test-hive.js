@@ -153,6 +153,71 @@ Tests for the Hive storage plugin.
 				var title = util.makeTitle(new Array(500).join("a"));
 				expect(title.length).toBeLessThan(util.MAX_TITLE_LENGTH + 1);
 			});
+
+			it("should read the tiddler of a rooted address without a query string", function() {
+				expect(util.getPathTitle("/hive/@alice/apps/myapp-1-0")).toBe("myapp-1-0");
+				expect(util.getPathTitle("/hive/wiki/@alice/apps/My%20App")).toBe("My App");
+				expect(util.getPathTitle("/hive/@alice/apps")).toBe("");
+				expect(util.getFragmentTitle("#My%20App:story")).toBe("My App");
+				expect(util.getFragmentTitle("")).toBe("");
+			});
+
+			it("should collect the titles that a tiddler transcludes", function() {
+				expect(util.collectTranscludedTitles("{{{Child}}} and {{Other||Tooltip}}")).toEqual(["Child","Other"]);
+			});
+
+			it("should recognize the body mode of hivelink", function() {
+				expect(util.parseHiveLinkCall(" alice post body \"Label\" ")).toEqual({author: "alice",permlink: "post",transclude: true});
+				expect(util.parseHiveLinkCall(" @alice post transclude:\"yes\" ")).toEqual({author: "alice",permlink: "post",transclude: true});
+				expect(util.parseHiveLinkCall(" alice post \"Label\" ").transclude).toBe(false);
+				var refs = util.collectHivePostReferences("<<hivetransclude alice one>>\n<<hivelink bob two \"Label\" transclude:\"yes\">>\n<<hivelink carol three>>");
+				expect(refs.map(function(ref) { return ref.key; })).toEqual(["alice/one","bob/two"]);
+			});
+
+			it("should select a tiddler and the tiddlers it transcludes", function() {
+				var reply = function(title,text) {
+					return {
+						json_metadata: JSON.stringify({tw5: {type: "tiddler",title: title,text: text,fields: {},tags: [],part: 1,parts: 1}})
+					};
+				};
+				var replies = [
+					reply("myapp","{{{myapp-1}}}"),
+					reply("myapp-1","{{{myapp-1-0}}}"),
+					reply("myapp-1-0","{{{myapp-1-0-0}}}"),
+					reply("myapp-1-0-0","<h1>app</h1>"),
+					reply("Other","not needed")
+				];
+				var selected = util.selectTiddlerReplies(replies,"myapp-1-0");
+				expect(selected.length).toBe(2);
+				expect(selected).toContain(replies[2]);
+				expect(selected).toContain(replies[3]);
+				expect(selected).not.toContain(replies[1]);
+				expect(selected).not.toContain(replies[4]);
+			});
+
+			it("should expand a chain of transclusions and detect html", function() {
+				var wiki = new $tw.Wiki();
+				wiki.addTiddler(new $tw.Tiddler({title: "myapp-1-0",text: "{{{myapp-1-0-0}}}"}));
+				wiki.addTiddler(new $tw.Tiddler({title: "myapp-1-0-0",type: "text/html",text: "<h1>app</h1>"}));
+				var resolved = util.expandTiddlerTransclusions(wiki,"myapp-1-0");
+				expect(resolved.found).toBe(true);
+				expect(resolved.isHtml).toBe(true);
+				expect(resolved.text).toBe("<h1>app</h1>");
+			});
+
+			it("should use the body of a transcluded hive post", function() {
+				var wiki = new $tw.Wiki();
+				wiki.addTiddler(new $tw.Tiddler({title: "App",text: "<<hivetransclude alice post body>>"}));
+				var posts = {"alice/post": {text: "<h1>from hive</h1>",isHtml: true}};
+				var resolved = util.expandTiddlerTransclusions(wiki,"App",{posts: posts});
+				expect(resolved.isHtml).toBe(true);
+				expect(resolved.text).toBe("<h1>from hive</h1>");
+			});
+
+			it("should ship the body transclusion widget", function() {
+				var widget = require("$:/plugins/tiddlywiki/hive/hivetransclude.js");
+				expect(typeof widget.hivetransclude).toBe("function");
+			});
 		});
 
 		describe("HiveStore", function() {
@@ -700,6 +765,56 @@ Tests for the Hive storage plugin.
 				config.appUrl = "../app/";
 				var relative = store.getRootAddress(config,"someone","tw5_new",{href: "https://wiki.example/one/two.html"});
 				expect(relative).toBe("https://wiki.example/app/?root=%40someone%2Ftw5_new");
+			});
+
+			it("should replace the root of a path that names a tiddler", function() {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig();
+				expect(store.getRootAddress(config,"someone","tw5_new",{href: "https://wiki.example/hive/@old/old_permlink/myapp-1-0"})).toBe("https://wiki.example/hive/@someone/tw5_new");
+				expect(store.getRootAddress(config,"someone","tw5_new",{href: "https://wiki.example/hive/wiki/@old/old_permlink/My%20App"})).toBe("https://wiki.example/hive/wiki/@someone/tw5_new");
+			});
+
+			it("should load a single tiddler and its transclusions only", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					repliesRequested = [];
+				store.api = {
+					getContent: function(author,permlink,callback) {
+						callback(null,{json_metadata: JSON.stringify({tw5: {type: "root",wikiid: "wikiid",index: []}})});
+					},
+					getReplies: function(author,permlink,callback) {
+						repliesRequested.push(permlink);
+						var reply = function(title,text) {
+							return {permlink: "reply-" + title,children: 0,json_metadata: JSON.stringify({tw5: {type: "tiddler",title: title,text: text,fields: {},tags: [],part: 1,parts: 1}})};
+						};
+						callback(null,[reply("myapp","{{{myapp-1}}}"),reply("myapp-1","{{{myapp-1-0}}}"),reply("myapp-1-0","<h1>app</h1>"),reply("Unrelated","other")]);
+					}
+				};
+				store.load("@someone/apps",{tiddler: "myapp-1-0"},function(err) {
+					expect(err).toBeNull();
+					expect(repliesRequested).toEqual(["apps"]);
+					expect(wiki.getTiddler("myapp-1-0")).toBeDefined();
+					expect(wiki.getTiddler("myapp-1")).toBeUndefined();
+					expect(wiki.getTiddler("Unrelated")).toBeUndefined();
+					done();
+				});
+			});
+
+			it("should fetch the body of a hive post for transclusion", function(done) {
+				var HiveLink = require("$:/plugins/tiddlywiki/hive/hivelink.js"),
+					api = {
+						getContent: function(author,permlink,callback) {
+							expect(author).toBe("alice");
+							expect(permlink).toBe("post");
+							callback(null,{author: author,permlink: permlink,body: "# Body of the post",json_metadata: JSON.stringify({format: "markdown"})});
+						}
+					};
+				HiveLink.loadBody("@alice","post",{api: api},function(err,result) {
+					expect(err).toBeNull();
+					expect(result.body).toBe("# Body of the post");
+					expect(result.text).toBe("# Body of the post");
+					expect(result.isHtml).toBe(false);
+					done();
+				});
 			});
 
 			it("should not publish drafts or settings", function() {
