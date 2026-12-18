@@ -78,6 +78,11 @@ comes from the chain, so only the system tiddlers are restored from the
 indexed database. A few system tiddlers are derived from the chain or are
 managed by the reader view and must not be restored.
 */
+// Set when a wiki has been started in this browser but its root post has not
+// been published. Keep in sync with LOCAL_WIKI_TITLE in hiveutil.js and with
+// the copy of this rule in rawmarkup.js.
+var LOCAL_WIKI_TITLE = "$:/config/tiddlywiki/hive/local-wiki";
+
 var NON_RESTORABLE_TITLES = {
 		"$:/StoryList": true,
 		"$:/DefaultTiddlers": true,
@@ -88,12 +93,14 @@ var NON_RESTORABLE_TITLES = {
 	},
 	NON_RESTORABLE_PREFIXES = ["$:/hive/","$:/temp/","$:/state/popup/"];
 
-function isRestorableTitle(title,rooted) {
+function isRestorableTitle(title,rooted,localOnly) {
 	if(!rooted) {
 		return true;
 	}
 	if(title.indexOf("$:/") !== 0) {
-		return false;
+	// A wiki that is only on this device keeps its content in the indexed
+	// database; a published wiki takes its content from the chain
+		return localOnly === true;
 	}
 	if(NON_RESTORABLE_TITLES[title]) {
 		return false;
@@ -272,6 +279,7 @@ HiveStorageUtil.prototype.clearIndexedDB = function(callback) {
 };
 
 exports.HiveStorageUtil = HiveStorageUtil;
+exports.LOCAL_WIKI_TITLE = LOCAL_WIKI_TITLE;
 exports.getRoot = getRoot;
 exports.getDatabaseName = getDatabaseName;
 exports.isRestorableTitle = isRestorableTitle;

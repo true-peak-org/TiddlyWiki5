@@ -662,6 +662,9 @@ Tests for the Hive storage plugin.
 					expect(result.permlink).toBe("tw5-my-wiki-1234");
 					// The requested address is the root post of the new wiki
 					expect(wiki.getTiddlerText("$:/config/tiddlywiki/hive/permalink")).toBe("@someone/tw5-my-wiki-1234");
+					// The wiki is marked as local, so the Indexed database
+					// keeps its content until the root post is published
+					expect(wiki.getTiddlerText(util.LOCAL_WIKI_TITLE)).toBe("yes");
 					var state = store.getRemoteState();
 					expect(state.author).toBe("someone");
 					expect(state.permlink).toBe("tw5-my-wiki-1234");
@@ -688,6 +691,7 @@ Tests for the Hive storage plugin.
 			it("should replace the loaded wiki when another wiki is loaded", function(done) {
 				var store = new HiveStore({wiki: wiki}),
 					navigated = [];
+				wiki.addTiddler(new $tw.Tiddler({title: util.LOCAL_WIKI_TITLE,text: "yes"}));
 				wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/remote",text: JSON.stringify({
 					author: "old",
 					wikiid: "oldwiki",
@@ -735,6 +739,7 @@ Tests for the Hive storage plugin.
 					expect(wiki.getTiddler("$:/SiteTitle")).toBeDefined();
 					expect(wiki.getTiddler("Home").fields.text).toBe("New home");
 					expect(wiki.getTiddlerText("$:/config/tiddlywiki/hive/permalink")).toBe("@someone/tw5_my_wiki");
+					expect(wiki.getTiddler(util.LOCAL_WIKI_TITLE)).toBeUndefined();
 					var state = store.getRemoteState();
 					expect(state.author).toBe("someone");
 					expect(state.wikiid).toBe("newwiki");

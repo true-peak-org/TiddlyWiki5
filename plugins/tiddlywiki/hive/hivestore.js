@@ -2526,6 +2526,18 @@ chain, and the requested address is recorded as the root post, so that the
 next save publishes the root post there instead of at a permlink derived
 from the wiki id and the title
 */
+	/*
+Remove the marker that says that a wiki exists only in the Indexed database.
+It is removed once the root post has actually been read from the chain, so
+that a later reload takes the content from the chain again
+*/
+	HiveStore.prototype.clearLocalWikiFlag = function() {
+		this.wiki.deleteTiddler(util.LOCAL_WIKI_TITLE);
+		if($tw.hiveStorage && typeof $tw.hiveStorage.saveTiddlerToIndexedDB === "function") {
+			$tw.hiveStorage.saveTiddlerToIndexedDB(util.LOCAL_WIKI_TITLE,function() {});
+		}
+	};
+
 	HiveStore.prototype.adoptRoot = function(author,permlink) {
 		var config = this.getConfig(),
 			wikiId = util.generateId();
@@ -2536,6 +2548,12 @@ from the wiki id and the title
 		this.wiki.deleteTiddler(LEGACY_PROPOSAL_LIST_TIDDLER);
 		this.wiki.addTiddler(new $tw.Tiddler({title: CONFIG_PREFIX + "wiki-id",text: wikiId}));
 		this.wiki.addTiddler(new $tw.Tiddler({title: CONFIG_PREFIX + "permalink",text: "@" + author + "/" + permlink}));
+		// Mark the wiki as local, so that the Indexed database keeps its
+		// content and a reload continues the work that was started here
+		this.wiki.addTiddler(new $tw.Tiddler({title: util.LOCAL_WIKI_TITLE,text: "yes"}));
+		if($tw.hiveStorage && typeof $tw.hiveStorage.saveTiddlerToIndexedDB === "function") {
+			$tw.hiveStorage.saveTiddlerToIndexedDB(util.LOCAL_WIKI_TITLE,function() {});
+		}
 		this.setRemoteState({
 			author: author,
 			wikiid: wikiId,
@@ -2829,6 +2847,9 @@ the tiddlers that its transclusions depend on instead of the whole wiki
 						self.setStatus("");
 						return callback(err);
 					}
+					// The root post is on the chain now, so the content of
+					// this wiki no longer comes from the local database
+					self.clearLocalWikiFlag();
 					self.setRemoteState({
 						author: author,
 						wikiid: metadata.wikiid,

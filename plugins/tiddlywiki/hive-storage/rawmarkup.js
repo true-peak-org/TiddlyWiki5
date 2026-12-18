@@ -21,6 +21,8 @@ if(Object.prototype.hasOwnProperty.call($tw.hooks.names,hookName)) {
 }
 
 var DEFAULT_STORY_VIEW_TITLE = "$:/config/HiveStorage/DefaultStoryView",
+	// Keep in sync with LOCAL_WIKI_TITLE in util.js and hiveutil.js
+	LOCAL_WIKI_TITLE = "$:/config/tiddlywiki/hive/local-wiki",
 	NON_RESTORABLE_TITLES = {
 		"$:/StoryList": true,
 		"$:/DefaultTiddlers": true,
@@ -89,12 +91,13 @@ restored.
 
 Keep this in sync with isRestorableTitle() in util.js.
 */
-function isRestorableTitle(title,rooted) {
+function isRestorableTitle(title,rooted,localOnly) {
 	if(!rooted) {
 		return true;
 	}
 	if(title.indexOf("$:/") !== 0) {
-		return false;
+	// Only a wiki that is still local keeps its content in the database
+		return localOnly === true;
 	}
 	if(NON_RESTORABLE_TITLES[title]) {
 		return false;
@@ -200,8 +203,23 @@ function hookBootTiddlersLoaded() {
 			applyDefaultStoryView();
 			return;
 		}
+		// A marker for a wiki that has not been published yet means that the
+		// content in this database is the work of the reader, not a copy of
+		// the chain. It is restored before the Hive startup module reads the
+		// root post, so the wiki can be continued when the post is still
+		// missing.
+		var localOnly = false;
 		entries.forEach(function(entry) {
-			if(!isRestorableTitle(entry.title,rooted)) {
+			if(entry.title !== LOCAL_WIKI_TITLE || !entry.value) {
+				return;
+			}
+			try {
+				var marker = JSON.parse(entry.value);
+				localOnly = Boolean(marker && marker.text === "yes");
+			} catch(err) {}
+		});
+		entries.forEach(function(entry) {
+			if(!isRestorableTitle(entry.title,rooted,localOnly)) {
 				return;
 			}
 			var jsonData = entry.value;

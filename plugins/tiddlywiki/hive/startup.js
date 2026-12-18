@@ -167,6 +167,10 @@ exports.startup = function() {
 		HiveApi = require("$:/plugins/tiddlywiki/hive/hiveapi.js").HiveApi,
 		util = require("$:/plugins/tiddlywiki/hive/hiveutil.js"),
 		target = getTarget(root),
+		// The boot-time restore reads this marker from the Indexed database
+		// before the root post is looked up. Remember it here, because
+		// adopting a missing root sets it for a wiki that is new.
+		localWiki = $tw.wiki.getTiddlerText(util.LOCAL_WIKI_TITLE) === "yes",
 		store = new HiveStore({wiki: $tw.wiki}),
 		config = store.getConfig();
 	store.api = new HiveApi({rpc: config.rpc});
@@ -198,23 +202,46 @@ exports.startup = function() {
 			return;
 		}
 		if(result && result.created) {
-			// The address names a root post that does not exist yet: a new
-			// wiki is created there. Keep the tiddlers of the shell as the
-			// starting content of that wiki, and tell the reader that the
-			// wiki is new, so that a missing post is not mistaken for an
-			// error
+			// The address names a root post that does not exist yet. A marker
+			// in the Indexed database means that this browser has already
+			// started a wiki there: continue that work instead of overlaying
+			// it with the tiddlers of the shell.
 			if(previousSidebar) {
 				$tw.wiki.addTiddler(previousSidebar);
 			} else {
 				$tw.wiki.deleteTiddler("$:/state/sidebar");
 			}
-			var message = "The Hive post @" + result.author + "/" + result.permlink +
-				" does not exist yet. A new wiki will be created there: saving this wiki publishes its root post at that address.";
-			store.setStatus(message);
-			if(typeof window !== "undefined" && window.alert) {
-				window.alert(message);
+			if(!localWiki) {
+				var message = "The Hive post @" + result.author + "/" + result.permlink +
+					" does not exist yet. A new wiki will be created there: saving this wiki publishes its root post at that address.";
+				store.setStatus(message);
+				if(typeof window !== "undefined" && window.alert) {
+					window.alert(message);
+				}
+				$tw.utils.log("Hive: " + message);
+				return;
 			}
-			$tw.utils.log("Hive: " + message);
+			// The local marker was restored at boot, so the content tiddlers
+			// of this wiki are already in the wiki. Remove the packaged
+			// defaults that were not overwritten and open the local work.
+			preloaded.forEach(function(entry) {
+				var current = $tw.wiki.getTiddler(entry.title);
+				if(current && current.isEqual(entry.tiddler)) {
+					$tw.wiki.deleteTiddler(entry.title);
+				}
+			});
+			var localTitles = $tw.wiki.allTitles().filter(function(title) {
+					return title.charAt(0) !== "$";
+				}),
+				openLocal = target && $tw.wiki.getTiddler(target) ? [target] :
+					($tw.wiki.getTiddler("Home") ? ["Home"] : (localTitles.length ? [localTitles[0]] : []));
+			$tw.wiki.addTiddler({title: "$:/DefaultTiddlers",text: $tw.utils.stringifyList(openLocal)});
+			$tw.wiki.addTiddler({title: "$:/StoryList",list: openLocal});
+			$tw.wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/permalink",text: "@" + result.author + "/" + result.permlink}));
+			var localMessage = "Continuing the wiki @" + result.author + "/" + result.permlink +
+				" that is saved in this browser. It has not been published to Hive yet; saving it publishes the root post at that address.";
+			store.setStatus(localMessage);
+			$tw.utils.log("Hive: " + localMessage);
 			return;
 		}
 		// Remove the packaged defaults that the chain load did not

@@ -91,6 +91,14 @@ Tests for the Hive storage plugin.
 				expect(util.isRestorableTitle("$:/state/tab",true)).toBe(true);
 			});
 
+			it("should restore the content of a wiki that exists only in this browser", function() {
+				expect(util.LOCAL_WIKI_TITLE).toBe("$:/config/tiddlywiki/hive/local-wiki");
+				expect(util.isRestorableTitle("HelloThere",true,true)).toBe(true);
+				expect(util.isRestorableTitle("$:/view",true,true)).toBe(true);
+				expect(util.isRestorableTitle("HelloThere",true,false)).toBe(false);
+				expect(util.isRestorableTitle("$:/StoryList",true,true)).toBe(false);
+			});
+
 			it("should not restore state derived from the chain", function() {
 				expect(util.isRestorableTitle("$:/StoryList",true)).toBe(false);
 				expect(util.isRestorableTitle("$:/DefaultTiddlers",true)).toBe(false);
@@ -113,6 +121,7 @@ Tests for the Hive storage plugin.
 				expect(raw).toContain("tiddlywiki:hive:@");
 				expect(raw).toContain("isRestorableTitle");
 				expect(raw).toContain("$:/config/tiddlywiki/hive/remote");
+				expect(raw).toContain(util.LOCAL_WIKI_TITLE);
 				expect(raw).toContain("$:/config/HiveStorage/DefaultStoryView");
 			});
 

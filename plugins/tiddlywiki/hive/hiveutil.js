@@ -135,6 +135,14 @@ Return the total size in characters of the wire form of a set of operations
 	/*
 Tag that marks a tiddler that is a proposed change or a comment
 */
+	/*
+System tiddler that marks a wiki that has been started in this browser but
+whose root post has not been published yet. The Indexed database keeps the
+content of such a wiki, so that reopening its address continues the work
+instead of overlaying it with the tiddlers of the shell
+*/
+	exports.LOCAL_WIKI_TITLE = "$:/config/tiddlywiki/hive/local-wiki";
+
 	exports.COMMENT_TAG = "Proposed";
 
 	/*
