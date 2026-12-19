@@ -70,6 +70,11 @@ Tests for the Hive storage plugin.
 				expect(util.getRoot({search: "",pathname: "/hive/wiki/@alice/from-path/My%20App"})).toEqual({author: "alice",permlink: "from-path"});
 			});
 
+			it("should use the last root when an application opens a wiki", function() {
+				expect(util.getRoot({search: "",pathname: "/hive/@alice/app/@bob/my-wiki"})).toEqual({author: "bob",permlink: "my-wiki"});
+				expect(util.getRoot({search: "",pathname: "/hive/@alice/app/@bob/my-wiki/My%20Tiddler"})).toEqual({author: "bob",permlink: "my-wiki"});
+			});
+
 			it("should return null for an address that names no wiki", function() {
 				expect(util.getRoot({search: "",pathname: "/hive/wiki"})).toBeNull();
 			});

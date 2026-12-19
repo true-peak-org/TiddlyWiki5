@@ -54,11 +54,14 @@ function getRoot(location) {
 		}
 	}
 	var path = String(location.pathname || "").replace(/\/+$/,""),
-		// A tiddler title may follow the root post in the path. It names one
-		// tiddler of the wiki, not another part of the address of the root.
-		match = /\/@([^/]+)\/([^/?#]+)(?:\/(.+))?$/.exec(path);
-	if(match) {
-		return {author: match[1],permlink: match[2]};
+		pattern = /\/@([^/@]+)\/([^/?#@]+)/g,
+		match,
+		root = null;
+	// The last @author/permlink pair names the wiki. An earlier pair can name
+	// the application that the wiki is opened in.
+	while((match = pattern.exec(path))) { root = match; }
+	if(root) {
+		return {author: root[1],permlink: root[2]};
 	}
 	return null;
 }

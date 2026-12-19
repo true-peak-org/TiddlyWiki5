@@ -32,6 +32,31 @@ function decodeTitle(value) {
 	}
 }
 
+/*
+Parse the rooted address. An address can name an application and then the
+wiki that it opens: /@app-author/app-permlink/@wiki-author/wiki-permlink.
+The last @author/permlink pair is the wiki whose tiddlers are loaded; an
+earlier pair only identifies the application that holds the reader.
+*/
+function parseRootedPath() {
+	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
+		pattern = /\/@([^/@]+)\/([^/?#@]+)/g,
+		match,
+		root = null;
+	while((match = pattern.exec(path))) {
+		root = match;
+	}
+	if(!root) {
+		return null;
+	}
+	return {
+		author: root[1],
+		permlink: root[2],
+		tiddler: path.substring(root.index + root[0].length).replace(/^\/+/,""),
+		wikiRoute: /\/wiki\/@[^/]+\/[^/?#]+/.test(path)
+	};
+}
+
 function getRoot() {
 	if($tw.boot.hiveRoot) {
 		return $tw.boot.hiveRoot;
@@ -48,16 +73,15 @@ function getRoot() {
 			return {author: parsed[1],permlink: parsed[2]};
 		}
 	}
-	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
-		match = /\/@([^/]+)\/([^/?#]+)(?:\/(.+))?$/.exec(path);
-	if(match) {
+	var parsed = parseRootedPath();
+	if(parsed) {
 		return {
-			author: match[1],
-			permlink: match[2],
-			tiddler: match[3] ? decodeTitle(match[3]).trim() : "",
+			author: parsed.author,
+			permlink: parsed.permlink,
+			tiddler: parsed.tiddler ? decodeTitle(parsed.tiddler).trim() : "",
 			// Only the /wiki/ route asks for the wiki application. A rooted
 			// address of an html application must stay that application.
-			wikiRoute: /\/wiki\/@[^/]+\/[^/?#]+/.test(path)
+			wikiRoute: parsed.wikiRoute
 		};
 	}
 	return null;
@@ -70,10 +94,9 @@ preferred, so that the same address works before the wiki boots and when
 the tiddler is an html application that the shim serves at the top level
 */
 function getTarget(root) {
-	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
-		match = /\/@[^/]+\/[^/?#]+\/(.+)$/.exec(path);
-	if(match) {
-		return decodeTitle(match[1]).trim();
+	var parsed = parseRootedPath();
+	if(parsed && parsed.tiddler) {
+		return decodeTitle(parsed.tiddler).trim();
 	}
 	if(root && root.tiddler) {
 		return root.tiddler;
