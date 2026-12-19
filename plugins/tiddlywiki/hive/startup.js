@@ -42,9 +42,11 @@ function parseRootedPath() {
 	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
 		pattern = /\/@([^/@]+)\/([^/?#@]+)/g,
 		match,
-		root = null;
+		root = null,
+		rootCount = 0;
 	while((match = pattern.exec(path))) {
 		root = match;
+		rootCount++;
 	}
 	if(!root) {
 		return null;
@@ -53,7 +55,9 @@ function parseRootedPath() {
 		author: root[1],
 		permlink: root[2],
 		tiddler: path.substring(root.index + root[0].length).replace(/^\/+/,""),
-		wikiRoute: /\/wiki\/@[^/]+\/[^/?#]+/.test(path)
+		// A second root in the path explicitly names a wiki to open, just
+		// like the /wiki/ route does. A missing post there is a new wiki.
+		wikiRoute: rootCount > 1 || /\/wiki\/@[^/]+\/[^/?#]+/.test(path)
 	};
 }
 
