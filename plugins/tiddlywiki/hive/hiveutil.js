@@ -381,6 +381,17 @@ saves did not, so the presence of the wiki attributes is accepted as well
 	};
 
 	/*
+Whether a post declares that it is part of a TiddlyWiki wiki. An html
+application can be a TiddlyWiki document too, so the rooted path alone must
+not turn it into a wiki: the metadata has to identify a wiki root or a
+tiddler. The explicit /wiki/ route is the other way to ask for the wiki
+application.
+*/
+	exports.isWikiMetadata = function(tw5) {
+		return exports.isRootMetadata(tw5) || exports.isTiddlerMetadata(tw5);
+	};
+
+	/*
 Parse a reference to a Hive post. The accepted forms are the bare
 permlink, @author/permlink, author/permlink and the full urls of the
 frontends such as https://hive.blog/@author/permlink. Returns an object

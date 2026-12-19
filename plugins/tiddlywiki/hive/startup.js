@@ -51,7 +51,14 @@ function getRoot() {
 	var path = String((window.location && window.location.pathname) || "").replace(/\/+$/,""),
 		match = /\/@([^/]+)\/([^/?#]+)(?:\/(.+))?$/.exec(path);
 	if(match) {
-		return {author: match[1],permlink: match[2],tiddler: match[3] ? decodeTitle(match[3]).trim() : ""};
+		return {
+			author: match[1],
+			permlink: match[2],
+			tiddler: match[3] ? decodeTitle(match[3]).trim() : "",
+			// Only the /wiki/ route asks for the wiki application. A rooted
+			// address of an html application must stay that application.
+			wikiRoute: /\/wiki\/@[^/]+\/[^/?#]+/.test(path)
+		};
 	}
 	return null;
 }
@@ -194,7 +201,11 @@ exports.startup = function() {
 			preloaded.push({title: title,tiddler: tiddler});
 		}
 	});
-	// The keychain is not needed for loading
+	// The keychain is not needed for loading. Reading the root post first
+	// keeps an html application from being treated as a wiki just because it
+	// is served at a rooted address; only the /wiki/ route or a post whose
+	// metadata declares a wiki root or tiddler asks for the wiki application.
+	var loadWiki = function() {
 	store.load("@" + root.author + "/" + root.permlink,{createIfMissing: true,tiddler: target},function(err,result) {
 		if(err) {
 			store.setStatus("Error: " + err);
@@ -288,5 +299,21 @@ exports.startup = function() {
 			}
 		}
 		finish();
+	});
+	};
+	if(root.wikiRoute === true) {
+		loadWiki();
+		return;
+	}
+	store.api.getContent(root.author,root.permlink,function(err,content) {
+		if(err || !content) {
+			// A missing post on a plain rooted address is an application or
+			// an ordinary post, not a wiki that should be created here
+			return;
+		}
+		if(!util.isWikiMetadata(store.getTw5Metadata(content))) {
+			return;
+		}
+		loadWiki();
 	});
 };

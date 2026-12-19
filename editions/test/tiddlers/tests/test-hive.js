@@ -166,6 +166,13 @@ Tests for the Hive storage plugin.
 				expect(util.collectTranscludedTitles("{{{Child}}} and {{Other||Tooltip}}")).toEqual(["Child","Other"]);
 			});
 
+			it("should recognize a wiki post by its metadata, not by its permlink", function() {
+				expect(util.isWikiMetadata({type: "root",wikiid: "id",index: []})).toBe(true);
+				expect(util.isWikiMetadata({type: "tiddler",title: "HelloThere",parts: 1})).toBe(true);
+				expect(util.isWikiMetadata({format: "html",title: "wiki-1-0-0"})).toBe(false);
+				expect(util.isWikiMetadata(null)).toBe(false);
+			});
+
 			it("should recognize the body mode of hivelink", function() {
 				expect(util.parseHiveLinkCall(" alice post body \"Label\" ")).toEqual({author: "alice",permlink: "post",transclude: true});
 				expect(util.parseHiveLinkCall(" @alice post transclude:\"yes\" ")).toEqual({author: "alice",permlink: "post",transclude: true});
