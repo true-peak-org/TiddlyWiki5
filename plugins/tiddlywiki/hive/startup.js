@@ -176,6 +176,29 @@ function loadTranscludedPosts(text,config,callback) {
 }
 
 /*
+Show a short, non-blocking notice for a wiki that will be created at an
+address whose root post does not exist yet. The status tiddler also carries
+the message for the control panel, but a reader who has just opened the app
+would not see it there.
+*/
+function showNotice(message) {
+	try {
+		if(typeof document === "undefined" || !document.body || !document.createElement) {
+			return;
+		}
+		var banner = document.createElement("div");
+		banner.className = "tc-hive-notice";
+		banner.setAttribute("role","status");
+		banner.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:10000;padding:.65rem 1rem;" +
+			"background:#eef5ff;color:#12345b;border-bottom:1px solid #b9d4f5;font:500 .9rem/1.4 system-ui,sans-serif;";
+		banner.textContent = message;
+		document.body.insertBefore(banner,document.body.firstChild);
+	} catch(err) {
+		// The status tiddler still holds the message
+	}
+}
+
+/*
 Replace the document with an html application that was loaded into a
 tiddler. The document stays on the origin of the shim, so that the
 application keeps its real origin, its storage and the Hive Keychain
@@ -253,9 +276,7 @@ exports.startup = function() {
 				var message = "The Hive post @" + result.author + "/" + result.permlink +
 					" does not exist yet. A new wiki will be created there: saving this wiki publishes its root post at that address.";
 				store.setStatus(message);
-				if(typeof window !== "undefined" && window.alert) {
-					window.alert(message);
-				}
+				showNotice(message);
 				$tw.utils.log("Hive: " + message);
 				return;
 			}
