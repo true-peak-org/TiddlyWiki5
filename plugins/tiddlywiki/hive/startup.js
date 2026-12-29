@@ -251,6 +251,29 @@ exports.startup = function() {
 			preloaded.push({title: title,tiddler: tiddler});
 		}
 	});
+	/*
+	If the addressed tiddler is an html application, or resolves to one
+	through ordinary transclusions or the body mode of hivelink, replace the
+	document with it. Otherwise call onNone so the caller opens the story.
+	This works for tiddlers from the chain and for tiddlers restored from
+	the Indexed database of an unpublished wiki.
+	*/
+	var openTargetHtml = function(name,onNone) {
+		if(!name) {
+			return onNone();
+		}
+		var first = util.expandTiddlerTransclusions($tw.wiki,name);
+		if(!first || !first.found) {
+			return onNone();
+		}
+		loadTranscludedPosts(first.text,config,function(err,posts) {
+			var resolved = util.expandTiddlerTransclusions($tw.wiki,name,{posts: posts || {}});
+			if(resolved && resolved.isHtml && showHtmlApplication(resolved.text)) {
+				return;
+			}
+			onNone();
+		});
+	};
 	// The keychain is not needed for loading. Reading the root post first
 	// keeps an html application from being treated as a wiki just because it
 	// is served at a rooted address; only the /wiki/ route or a post whose
@@ -289,18 +312,20 @@ exports.startup = function() {
 					$tw.wiki.deleteTiddler(entry.title);
 				}
 			});
-			var localTitles = $tw.wiki.allTitles().filter(function(title) {
-					return title.charAt(0) !== "$";
-				}),
-				openLocal = target && $tw.wiki.getTiddler(target) ? [target] :
-					($tw.wiki.getTiddler("Home") ? ["Home"] : (localTitles.length ? [localTitles[0]] : []));
-			$tw.wiki.addTiddler({title: "$:/DefaultTiddlers",text: $tw.utils.stringifyList(openLocal)});
-			$tw.wiki.addTiddler({title: "$:/StoryList",list: openLocal});
-			$tw.wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/permalink",text: "@" + result.author + "/" + result.permlink}));
 			var localMessage = "Continuing the wiki @" + result.author + "/" + result.permlink +
 				" that is saved in this browser. It has not been published to Hive yet; saving it publishes the root post at that address.";
 			store.setStatus(localMessage);
 			$tw.utils.log("Hive: " + localMessage);
+			openTargetHtml(target,function() {
+				var localTitles = $tw.wiki.allTitles().filter(function(title) {
+						return title.charAt(0) !== "$";
+					}),
+					openLocal = target && $tw.wiki.getTiddler(target) ? [target] :
+						($tw.wiki.getTiddler("Home") ? ["Home"] : (localTitles.length ? [localTitles[0]] : []));
+				$tw.wiki.addTiddler({title: "$:/DefaultTiddlers",text: $tw.utils.stringifyList(openLocal)});
+				$tw.wiki.addTiddler({title: "$:/StoryList",list: openLocal});
+				$tw.wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/permalink",text: "@" + result.author + "/" + result.permlink}));
+			});
 			return;
 		}
 		// Remove the packaged defaults that the chain load did not
@@ -330,23 +355,7 @@ exports.startup = function() {
 			$tw.wiki.addTiddler(new $tw.Tiddler({title: "$:/config/tiddlywiki/hive/permalink",text: "@" + root.author + "/" + root.permlink}));
 			$tw.utils.log("Hive: " + store.getStatusText());
 		};
-		if(target) {
-			var first = util.expandTiddlerTransclusions($tw.wiki,target);
-			if(first && first.found) {
-				// The posts that the chain transcludes in body mode are
-				// fetched before the story is opened, so that an html post
-				// can take over the document
-				loadTranscludedPosts(first.text,config,function(err,posts) {
-					var resolved = util.expandTiddlerTransclusions($tw.wiki,target,{posts: posts || {}});
-					if(resolved && resolved.isHtml && showHtmlApplication(resolved.text)) {
-						return;
-					}
-					finish();
-				});
-				return;
-			}
-		}
-		finish();
+		openTargetHtml(target,finish);
 	});
 	};
 	if(root.wikiRoute === true) {
