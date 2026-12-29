@@ -183,6 +183,30 @@ function bootstrapHiveStorage() {
 				};
 			});
 		},
+		saveTiddlerToIndexedDB: function(title,callback) {
+			callback = callback || function() {};
+			var self = this;
+			this.openDatabase(function(err,db) {
+				if(err) {
+					return callback(err);
+				}
+				var tiddler = $tw.wiki.getTiddler(title),
+					tx = db.transaction(self.storeName,"readwrite"),
+					store = tx.objectStore(self.storeName);
+				if(tiddler && $tw.wiki.tiddlerExists(title)) {
+					store.put(JSON.stringify(tiddler.getFieldStrings()),title);
+				} else {
+					// A blank entry is a deletion marker
+					store.put("",title);
+				}
+				tx.oncomplete = function() {
+					callback(null);
+				};
+				tx.onerror = function() {
+					callback(tx.error);
+				};
+			});
+		},
 		removeTiddlerFromIndexedDB: function(title) {
 			var self = this;
 			this.openDatabase(function(err,db) {

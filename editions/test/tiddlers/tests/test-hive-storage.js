@@ -118,6 +118,88 @@ Tests for the Hive storage plugin.
 
 		describe("the boot-time restore", function() {
 
+			it("should restore local tiddlers after a reload of an unpublished wiki", function(done) {
+				// This reproduces the reload of /hive/wiki/@alice/watchman
+				// before its root post exists on Hive: the local marker and
+				// the tiddlers created in this browser are in IndexedDB.
+				var raw = $tw.wiki.getTiddlerText("$:/plugins/tiddlywiki/hive-storage/rawmarkup.js"),
+					entries = {},
+					finished = false,
+					finish = function() {
+						if(finished) { return; }
+						finished = true;
+						expect(restored).toContain("My Note");
+						expect(restored).toContain(util.LOCAL_WIKI_TITLE);
+						done();
+					};
+				entries[util.LOCAL_WIKI_TITLE] = JSON.stringify({title: util.LOCAL_WIKI_TITLE,text: "yes"});
+				entries["My Note"] = JSON.stringify({title: "My Note",text: "Hello"});
+				var db = {
+					transaction: function() {
+						return {
+							objectStore: function() {
+								return {
+									openCursor: function() {
+										var keys = Object.keys(entries),
+											index = 0,
+											request = {};
+										Object.defineProperty(request,"onsuccess",{
+											set: function(callback) {
+												setTimeout(function() {
+													if(index < keys.length) {
+														var key = keys[index++];
+														callback({target: {result: {key: key,value: entries[key],continue: function() {
+															request.onsuccess = callback;
+														}}}});
+													} else {
+														callback({target: {result: null}});
+														// The restore finishes by writing the log tiddler
+														setTimeout(finish,0);
+													}
+												},0);
+											}
+										});
+										return request;
+									}
+								};
+							}
+						};
+					}
+				};
+				var restored = [],
+					fakeWindow = {
+						location: {pathname: "/hive/wiki/@alice/watchman",search: ""},
+						indexedDB: {
+							open: function(name) {
+								expect(name).toBe("tiddlywiki:hive:@alice/watchman");
+								var request = {result: db};
+								Object.defineProperty(request,"onsuccess",{
+									set: function(callback) {
+										setTimeout(function() { callback({target: request}); },0);
+									}
+								});
+								return request;
+							}
+						}
+					},
+					fakeTw = {
+						boot: {preloadDirty: []},
+						hooks: {names: {}},
+						utils: {stringifyList: function(list) { return list.join(" "); }},
+						Tiddler: function(fields) { this.fields = fields; },
+						wiki: {
+							getTiddler: function() { return undefined; },
+							tiddlerExists: function(title) { return title === "$:/view"; },
+							addTiddler: function(tiddler) { restored.push(tiddler.fields ? tiddler.fields.title : tiddler.title); },
+							deleteTiddler: function() {}
+						}
+					};
+				fakeWindow.$tw = fakeTw;
+				new Function("$tw","window",raw)(fakeTw,fakeWindow);
+				expect(fakeTw.hooks.names["th-boot-tiddlers-loaded"]).toBeDefined();
+				fakeTw.hooks.names["th-boot-tiddlers-loaded"][0]();
+			});
+
 			it("should apply the same rules as the plugin modules", function() {
 				// The raw markup runs before the plugin modules are available,
 				// so it carries its own copy of the rules. Keep the copies in
@@ -127,6 +209,7 @@ Tests for the Hive storage plugin.
 				expect(raw).toContain("isRestorableTitle");
 				expect(raw).toContain("$:/config/tiddlywiki/hive/remote");
 				expect(raw).toContain(util.LOCAL_WIKI_TITLE);
+				expect(raw).toContain("saveTiddlerToIndexedDB");
 				expect(raw).toContain("$:/config/HiveStorage/DefaultStoryView");
 			});
 

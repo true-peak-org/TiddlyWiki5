@@ -681,6 +681,30 @@ Tests for the Hive storage plugin.
 				});
 			});
 
+			it("should persist the local marker through the boot-time storage", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					saved = [],
+					previous = $tw.hiveStorage;
+				$tw.hiveStorage = {
+					saveTiddlerToIndexedDB: function(title,callback) {
+						saved.push(title);
+						callback(null);
+					}
+				};
+				store.api = {
+					getContent: function(author,permlink,callback) {
+						callback(null,null);
+					}
+				};
+				store.load("@someone/tw5-local-wiki",{createIfMissing: true},function(err,result) {
+					$tw.hiveStorage = previous;
+					expect(err).toBeNull();
+					expect(result.created).toBe(true);
+					expect(saved).toContain(util.LOCAL_WIKI_TITLE);
+					done();
+				});
+			});
+
 			it("should report a missing root post when it is not created", function(done) {
 				var store = new HiveStore({wiki: wiki});
 				store.api = {
