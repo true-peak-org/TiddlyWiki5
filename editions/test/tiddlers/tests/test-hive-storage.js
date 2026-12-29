@@ -188,8 +188,10 @@ Tests for the Hive storage plugin.
 						utils: {stringifyList: function(list) { return list.join(" "); }},
 						Tiddler: function(fields) { this.fields = fields; },
 						wiki: {
+							// Deliberately no getTiddlerText: the hook runs before
+							// wikimethod modules are loaded.
 							getTiddler: function() { return undefined; },
-							tiddlerExists: function(title) { return title === "$:/view"; },
+							tiddlerExists: function() { return false; },
 							addTiddler: function(tiddler) { restored.push(tiddler.fields ? tiddler.fields.title : tiddler.title); },
 							deleteTiddler: function() {}
 						}

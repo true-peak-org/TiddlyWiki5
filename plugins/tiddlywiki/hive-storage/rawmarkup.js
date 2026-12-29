@@ -121,7 +121,10 @@ function applyDefaultStoryView() {
 	if($tw.wiki.tiddlerExists("$:/view")) {
 		return;
 	}
-	var view = $tw.wiki.getTiddlerText(DEFAULT_STORY_VIEW_TITLE,"").trim();
+	// getTiddlerText is a wikimethod module that has not been loaded when
+	// this hook runs, so read the field from the tiddler directly.
+	var setting = $tw.wiki.getTiddler(DEFAULT_STORY_VIEW_TITLE),
+		view = setting ? String(setting.fields.text || "").trim() : "";
 	if(view) {
 		$tw.wiki.addTiddler({title: "$:/view",text: view});
 	}

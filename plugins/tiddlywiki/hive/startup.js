@@ -240,10 +240,17 @@ exports.startup = function() {
 	$tw.wiki.addTiddler({title: "$:/state/sidebar",text: "no"});
 	// Snapshot the non system tiddlers that the shell was packaged with,
 	// so that after the load the defaults that the published wiki does
-	// not contain can be removed
+	// not contain can be removed. The boot-time Indexed database restore
+	// has already added this browser's working copy, and its titles are
+	// recorded in $tw.boot.preloadDirty: those must never be treated as
+	// packaged shell defaults.
+	var restoredTitles = {};
+	($tw.boot.preloadDirty || []).forEach(function(title) {
+		restoredTitles[title] = true;
+	});
 	var preloaded = [];
 	$tw.wiki.allTitles().forEach(function(title) {
-		if(title.charAt(0) === "$") {
+		if(title.charAt(0) === "$" || restoredTitles[title]) {
 			return;
 		}
 		var tiddler = $tw.wiki.getTiddler(title);
