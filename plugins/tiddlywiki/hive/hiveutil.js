@@ -742,8 +742,16 @@ json_metadata of the post
 			// The registry of the hosted copies of the images is a JSON tiddler
 			// that is only read by the plugin: like the data of an image, its
 			// text is kept in the metadata of the post
-			var contentTypeInfo = $tw.config.contentTypeInfo[options.tiddler.fields.type || "text/vnd.tiddlywiki"];
-			bodyFree = !!(contentTypeInfo && contentTypeInfo.encoding === "base64") || options.tiddler.fields.title === exports.IMAGE_REGISTRY_TITLE;
+			var declaredType = String(options.tiddler.fields.type || "text/vnd.tiddlywiki").toLowerCase().split(";")[0].trim(),
+				contentTypeInfo = $tw.config.contentTypeInfo[declaredType];
+			// Binary tiddlers keep their data in the metadata. Html tiddlers
+			// also stay out of the body: html does not translate to markdown,
+			// and pasting a document into a body would duplicate it in the
+			// body and in the metadata, chunking both. They get the same short
+			// "best read in a TiddlyWiki5 reader" note as image tiddlers.
+			bodyFree = !!(contentTypeInfo && contentTypeInfo.encoding === "base64") ||
+				declaredType === "text/html" || declaredType === "application/xhtml+xml" ||
+				options.tiddler.fields.title === exports.IMAGE_REGISTRY_TITLE;
 		}
 		if(!bodyFree) {
 			// TiddlyWiki originated content is converted into markdown, hive

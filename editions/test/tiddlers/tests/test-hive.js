@@ -142,6 +142,16 @@ Tests for the Hive storage plugin.
 				expect(util.markdownToTiddlyWiki("```\nvar a = 1;\n```")).toBe("{{{\nvar a = 1;\n}}}");
 			});
 
+			it("should keep an html tiddler out of the post body", function() {
+				var html = "<!doctype html><html><body><h1>App</h1></body></html>",
+					tiddler = new $tw.Tiddler({title: "MyApp",type: "text/html",text: html}),
+					body = util.makeTiddlerBody(util.getTiddlerPayload(tiddler),{tiddler: tiddler,canonicalUrl: "https://example.com/#MyApp"});
+				expect(body).toContain("best read in a [TiddlyWiki5 reader]");
+				expect(body).toContain("# MyApp");
+				expect(body).not.toContain("<h1>App</h1>");
+				expect(body).not.toContain("<html");
+			});
+
 			it("should make the body of a tiddler that is authored in markdown", function() {
 				var body = util.makeTiddlerBody({title: "HelloThere",text: "# Heading\n\nSome text"},{frontEnd: "https://hive.blog"});
 				expect(body).toContain("# HelloThere");
