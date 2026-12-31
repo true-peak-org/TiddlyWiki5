@@ -602,6 +602,37 @@ Tests for the Hive storage plugin.
 				});
 			});
 
+			it("should load a shim application reply as an html tiddler and ignore its chunks", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig(),
+					hash = "a".repeat(96),
+					artifact = "sha384-" + hash,
+					replies = [{
+						author: "alice",
+						permlink: "reply-app",
+						parent_permlink: "tw5_root_1234",
+						body: "<!doctype html><html><body><h1>App</h1></body></html>",
+						json_metadata: JSON.stringify({app: "hive-shim/1.0.0",format: "html",title: "My App",resources: [artifact]})
+					},{
+						author: "alice",
+						permlink: artifact + "-chunk-0",
+						parent_permlink: "reply-app",
+						body: "Y2h1bms=",
+						json_metadata: JSON.stringify({app: "hive-shim/1.0.0",title: "Artifact: boot.js",format: "chunk",chunks: 1,chunk: 0})
+					}];
+				store.applyReplies(config,{type: "root",wikiid: "wikiid",rootPermlink: "tw5_root_1234"},replies,function(err,summary) {
+					expect(err).toBeNull();
+					var app = wiki.getTiddler("My App");
+					expect(app).toBeDefined();
+					expect(app.fields.type).toBe("text/html");
+					expect(app.fields.text).toContain("<h1>App</h1>");
+					expect(app.fields.tags).toEqual(["$:/hive/external"]);
+					expect(wiki.getTiddler(artifact + "-chunk-0 (reply by alice)")).toBeUndefined();
+					expect(summary.added).toBe(1);
+					done();
+				});
+			});
+
 			it("should keep the existing tiddlers when the pull mode is merge", function(done) {
 				var store = new HiveStore({wiki: wiki}),
 					config = store.getConfig();

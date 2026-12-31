@@ -2944,13 +2944,32 @@ Add the tiddlers of the replies to the wiki
 			summary = {added: 0,updated: 0,removed: 0,skipped: 0,comments: 0},
 			byTitle = {},
 			comments = [],
-			plainReplies = [];
+			plainReplies = [],
+			htmlApps = [],
+			isArtifactReply = function(reply,metadata) {
+				metadata = metadata || self.parseMetadata(reply) || {};
+				return String(metadata.format || "").toLowerCase() === "chunk" ||
+					/^sha384-[a-f0-9]{96}(?:-chunk-\d+)?$/i.test(String(reply.permlink || "")) ||
+					(String(metadata.app || "").indexOf("hive-shim/") === 0 && String(metadata.title || "").indexOf("Artifact: ") === 0);
+			};
 		(replies || []).forEach(function(reply) {
 			var metadata = self.getTw5Metadata(reply);
 			if(!metadata) {
-			// A reply without tw5 metadata is an ordinary comment of the
-			// Hive. It is loaded as a transient tiddler that holds the
-			// tiddler or the reply that it replies to as a tag
+				var full = self.parseMetadata(reply) || {};
+				if(isArtifactReply(reply,full)) {
+				// Artifacts and their base64 chunks belong to a shim
+				// application, not to the story of the wiki
+					return;
+				}
+				if(String(full.app || "").indexOf("hive-shim/") === 0 && String(full.format || "").toLowerCase() === "html") {
+				// A shim application posted as a reply to this wiki's root
+				// is opened as an html tiddler of the wiki.
+					htmlApps.push({reply: reply,metadata: full});
+					return;
+				}
+				// A reply without tw5 metadata is an ordinary comment of the
+				// Hive. It is loaded as a transient tiddler that holds the
+				// tiddler or the reply that it replies to as a tag
 				if(reply.body || reply.permlink) {
 					plainReplies.push(reply);
 				}
@@ -3077,6 +3096,27 @@ Add the tiddlers of the replies to the wiki
 			byTitle[title].forEach(function(part) {
 				titlesByPermlink[part.replyPermlink || ""] = title;
 			});
+		});
+		htmlApps.forEach(function(entry) {
+			var reply = entry.reply,
+				metadata = entry.metadata,
+				title = String(metadata.title || ("@" + (reply.author || "unknown") + "/" + reply.permlink)).trim();
+			// The canonical text of an application reply is its html body.
+			// It is tagged as external so that saving this wiki does not
+			// publish it again as a tw5 tiddler reply.
+			self.wiki.addTiddler(new $tw.Tiddler({
+				title: title,
+				text: reply.body || "",
+				type: "text/html",
+				tags: ["$:/hive/external"],
+				"hive.author": reply.author || "",
+				"hive.permlink": reply.permlink || "",
+				"hive.canonical-url": metadata.canonical_url || "",
+				created: util.toTiddlerDate(reply.created),
+				modified: util.toTiddlerDate(reply.last_update || reply.modified || reply.created)
+			}));
+			titlesByPermlink[reply.permlink] = title;
+			summary.added++;
 		});
 		comments.forEach(function(comment) {
 			var metadata = comment.metadata,
