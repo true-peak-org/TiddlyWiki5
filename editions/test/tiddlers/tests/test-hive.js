@@ -120,6 +120,19 @@ Tests for the Hive storage plugin.
 				expect(body.indexOf("TiddlyWiki5")).toBeGreaterThan(-1);
 			});
 
+			it("should render hive transclusions as readable links in the markdown body", function() {
+				var text = "<<hivetransclude alice my-app>>\n\n<<hivelink bob post \"Label\" \"no\" \"yes\">>",
+					body = util.makeTiddlerBody({title: "App",text: text},{frontEnd: "https://hive.blog"});
+				expect(body).toContain("(Including contents of [alice/my-app](https://hive.blog/alice/my-app))");
+				expect(body).toContain("(Including contents of [bob/post](https://hive.blog/bob/post))");
+				expect(body).not.toContain("<<hivetransclude");
+				expect(body).not.toContain("<<hivelink");
+			});
+
+			it("should keep ordinary hivelink calls as labelled links", function() {
+				expect(util.expandHiveLinks("<<hivelink alice post \"Caption\">>")).toBe("[Caption](https://hive.blog/alice/post)");
+			});
+
 			it("should not include the image data of a binary tiddler in the body", function() {
 				var wiki = new $tw.Wiki();
 				wiki.addTiddler(new $tw.Tiddler({title: "Image",type: "image/png",text: "iVBORw0KGgoAAAANSUhEUg=="}));

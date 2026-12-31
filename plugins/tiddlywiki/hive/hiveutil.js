@@ -718,11 +718,28 @@ so that the blog post shows a normal link to the Hive post
 */
 	exports.expandHiveLinks = function(text,frontEnd) {
 		frontEnd = frontEnd || "https://hive.blog";
-		var re = /<<hivelink\s+([^\s>"'=]+)\s+([^\s>"'=]+)\s*(?:(?:"([^"]*)"|'([^']*)'|\[\[([^\]]*)\]\]))?[^>]*?>>/g;
-		return String(text === undefined || text === null ? "" : text).replace(re,function(match,account,permlink,dq,sq,bracket) {
-			var caption = dq || sq || bracket || permlink;
-			account = String(account).replace(/^@/,"");
-			return "[" + caption + "](" + frontEnd + "/" + account + "/" + permlink + ")";
+		var including = function(account,permlink) {
+			account = String(account || "").replace(/^@/,"");
+			permlink = String(permlink || "").replace(/^@/,"");
+			return "(Including contents of [" + account + "/" + permlink + "](" + frontEnd + "/" + account + "/" + permlink + "))";
+		};
+		var includeRe = /<<hivetransclude\s+@?([^\s>"'=]+)\s+@?([^\s>"'=]+)[\s\S]*?>>/g,
+			result = String(text === undefined || text === null ? "" : text).replace(includeRe,function(match,account,permlink) {
+				return including(account,permlink);
+			}),
+			re = /<<hivelink\s+([\s\S]*?)>>/g;
+		return result.replace(re,function(match,body) {
+			var parsed = exports.parseHiveLinkCall(body);
+			if(parsed && parsed.transclude) {
+				return including(parsed.author,parsed.permlink);
+			}
+			var linkRe = /^\s*@?([^\s>"'=]+)\s+@?([^\s>"'=]+)\s*(?:(?:"([^"]*)"|'([^']*)'|\[\[([^\]]*)\]\]))?[\s\S]*$/,
+				parts = linkRe.exec(body);
+			if(!parts) {
+				return match;
+			}
+			var caption = parts[3] || parts[4] || parts[5] || parts[2];
+			return "[" + caption + "](" + frontEnd + "/" + parts[1].replace(/^@/,"") + "/" + parts[2].replace(/^@/,"") + ")";
 		});
 	};
 
@@ -1304,7 +1321,8 @@ or "body" as a bare argument or as a named argument, for example
 		var author = tokens[0].replace(/^"|"$/g,"").replace(/^@/,""),
 			permlink = tokens[1].replace(/^"|"$/g,"").replace(/^@/,""),
 			transclude = /(?:^|\s)(?:mode\s*[:=]\s*)?["']?(?:transclude|inline|body)["']?(?=\s|$)/i.test(body) ||
-				/(?:^|\s)transclude\s*[:=]\s*["']?(?:yes|true|inline|body)["']?(?=\s|$)/i.test(body);
+				/(?:^|\s)transclude\s*[:=]\s*["']?(?:yes|true|inline|body)["']?(?=\s|$)/i.test(body) ||
+				Boolean(tokens[4] && /^["']?(?:yes|true|inline|body)["']?$/i.test(tokens[4]));
 		if(!author || !permlink) {
 			return null;
 		}
