@@ -2994,9 +2994,10 @@ Add the tiddlers of the replies to the wiki
 			}
 			if(owner && reply.author && String(reply.author).toLowerCase() !== owner) {
 			// Only the owner of the root post can publish official
-			// tiddlers. A tw5-typed reply from another account is kept as
-			// a plain comment, without its fields or module type.
-				plainReplies.push(reply);
+			// tiddlers. A tw5-typed reply from another account is still
+			// loaded as a searchable proposed tiddler with its tags, but
+			// with module-type renamed by the comment/proposal loader.
+				comments.push({reply: reply,metadata: $tw.utils.extend({},metadata,{type: "proposal"})});
 				return;
 			}
 			if(isManagedTitle(metadata.title)) {

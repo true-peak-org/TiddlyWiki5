@@ -721,7 +721,7 @@ Tests for the Hive storage plugin.
 				});
 			});
 
-			it("should not let a non-owner publish an official module tiddler", function(done) {
+			it("should load a non-owner module tiddler as a searchable proposal", function(done) {
 				var store = new HiveStore({wiki: wiki}),
 					config = store.getConfig(),
 					replies = [{
@@ -732,19 +732,22 @@ Tests for the Hive storage plugin.
 							title: "Evil",
 							text: "/* nope */",
 							fields: {"module-type": "startup"},
-							tags: [],
+							tags: ["Home"],
 							part: 1,
 							parts: 1
 						}})
 					}];
-				store.applyReplies(config,{type: "root",wikiid: "wikiid",owner: "someone"},replies,function(err) {
+				store.applyReplies(config,{type: "root",wikiid: "wikiid",owner: "someone",wikititle: "My Wiki"},replies,function(err,summary) {
 					expect(err).toBeNull();
+					expect(summary.comments).toBe(1);
 					expect(wiki.getTiddler("Evil")).toBeUndefined();
-					var unsafe = wiki.allTitles().filter(function(title) {
-						var t = wiki.getTiddler(title);
-						return t && t.fields["module-type"] === "startup";
-					});
-					expect(unsafe).toEqual([]);
+					var proposal = wiki.getTiddler("Evil (proposal by mallory)");
+					expect(proposal).toBeDefined();
+					expect(proposal.fields.text).toBe("/* nope */");
+					expect(proposal.fields["module-type"]).toBeUndefined();
+					expect(proposal.fields["proposed-module-type"]).toBe("startup");
+					expect(proposal.fields.tags).toContain("Home");
+					expect(proposal.fields.tags).toContain(util.COMMENT_TAG);
 					done();
 				});
 			});
