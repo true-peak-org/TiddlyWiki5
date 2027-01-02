@@ -2812,6 +2812,7 @@ the tiddlers that its transclusions depend on instead of the whole wiki
 			// The permlink of the root post names the parent of the replies
 			// that reply to the wiki itself
 			metadata.rootPermlink = permlink;
+			metadata.owner = rootContent.author || author;
 			// A selective reader only needs the tiddler replies of the root
 			// post. Using the shallow call also avoids a request for the
 			// children of every tiddler that the service worker filtered out
@@ -2860,8 +2861,9 @@ the tiddlers that its transclusions depend on instead of the whole wiki
 						tiddlers: sameWiki ? (previousState.tiddlers || {}) : {},
 						proposals: sameWiki ? (previousState.proposals || {}) : {}
 					});
-					// Sync the record of the proposals with the replies
-					self.syncProposals(replies);
+					// The record of the proposals was synced before the
+					// replies were applied, so that accepted proposals could
+					// be recognized while loading them.
 					// Pin the location of the wiki in the settings, so that
 					// the field shows the wiki that is loaded and a save
 					// operates on it
@@ -2946,6 +2948,11 @@ Add the tiddlers of the replies to the wiki
 			comments = [],
 			plainReplies = [],
 			htmlApps = [],
+			// Load the approval list before the transient proposal tiddlers
+			// are built, so that an accepted proposal can be told apart
+			// from a pending one.
+			proposalsRegistry = (this.syncProposals(replies),this.getProposalsRegistry().proposals || {}),
+			owner = String(rootMetadata.owner || "").toLowerCase(),
 			isArtifactReply = function(reply,metadata) {
 				metadata = metadata || self.parseMetadata(reply) || {};
 				return String(metadata.format || "").toLowerCase() === "chunk" ||
@@ -2983,6 +2990,13 @@ Add the tiddlers of the replies to the wiki
 				return;
 			}
 			if(metadata.type !== "tiddler" && !util.isTiddlerMetadata(metadata)) {
+				return;
+			}
+			if(owner && reply.author && String(reply.author).toLowerCase() !== owner) {
+			// Only the owner of the root post can publish official
+			// tiddlers. A tw5-typed reply from another account is kept as
+			// a plain comment, without its fields or module type.
+				plainReplies.push(reply);
 				return;
 			}
 			if(isManagedTitle(metadata.title)) {
@@ -3143,11 +3157,22 @@ Add the tiddlers of the replies to the wiki
 				transientTags.push(repliedTo);
 			}
 			transientTags.push(util.COMMENT_TAG);
-			var commentTitle = metadata.title + (metadata.type === "proposal" ? " (proposal by " + (comment.reply.author || "unknown") + ")" : "");
+			var commentTitle = metadata.title + (metadata.type === "proposal" ? " (proposal by " + (comment.reply.author || "unknown") + ")" : ""),
+				fields = $tw.utils.extend({},metadata.fields),
+				accepted = metadata.type === "proposal" &&
+					proposalsRegistry[comment.reply.permlink] &&
+					proposalsRegistry[comment.reply.permlink].status === "accepted";
+			if(!accepted && fields["module-type"] !== undefined) {
+			// A pending or rejected proposal must never execute as a
+			// startup or other module when the wiki opens. Keep the field
+			// for review under a name that the module loader ignores.
+				fields["proposed-module-type"] = fields["module-type"];
+				delete fields["module-type"];
+			}
 			self.wiki.addTiddler(util.payloadToTiddler({
 				title: commentTitle,
 				text: metadata.text,
-				fields: metadata.fields,
+				fields: fields,
 				tags: transientTags,
 				created: util.toTiddlerDate(metadata.created),
 				modified: util.toTiddlerDate(metadata.modified)

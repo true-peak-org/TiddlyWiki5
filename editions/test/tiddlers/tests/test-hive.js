@@ -694,6 +694,102 @@ Tests for the Hive storage plugin.
 				});
 			});
 
+			it("should not let a pending proposal execute as a module", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig(),
+					replies = [{
+						author: "mallory",
+						permlink: "tw5_proposal_module",
+						json_metadata: JSON.stringify({tw5: {
+							type: "proposal",
+							title: "Evil",
+							text: "capitalism!",
+							fields: {"module-type": "startup"},
+							tags: ["Proposed"],
+							hash: "abc",
+							part: 1,
+							parts: 1
+						}})
+					}];
+				store.applyReplies(config,{type: "root",wikiid: "wikiid"},replies,function(err) {
+					expect(err).toBeNull();
+					var tiddler = wiki.getTiddler("Evil (proposal by mallory)");
+					expect(tiddler).toBeDefined();
+					expect(tiddler.fields["module-type"]).toBeUndefined();
+					expect(tiddler.fields["proposed-module-type"]).toBe("startup");
+					done();
+				});
+			});
+
+			it("should not let a non-owner publish an official module tiddler", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig(),
+					replies = [{
+						author: "mallory",
+						permlink: "tw5_Evil_1234",
+						json_metadata: JSON.stringify({tw5: {
+							type: "tiddler",
+							title: "Evil",
+							text: "/* nope */",
+							fields: {"module-type": "startup"},
+							tags: [],
+							part: 1,
+							parts: 1
+						}})
+					}];
+				store.applyReplies(config,{type: "root",wikiid: "wikiid",owner: "someone"},replies,function(err) {
+					expect(err).toBeNull();
+					expect(wiki.getTiddler("Evil")).toBeUndefined();
+					var unsafe = wiki.allTitles().filter(function(title) {
+						var t = wiki.getTiddler(title);
+						return t && t.fields["module-type"] === "startup";
+					});
+					expect(unsafe).toEqual([]);
+					done();
+				});
+			});
+
+			it("should keep module-type on an accepted proposal", function(done) {
+				var store = new HiveStore({wiki: wiki}),
+					config = store.getConfig(),
+					replies = [{
+						author: "mallory",
+						permlink: "tw5_proposal_module",
+						json_metadata: JSON.stringify({tw5: {
+							type: "proposal",
+							title: "Good Module",
+							text: "/* ok */",
+							fields: {"module-type": "startup"},
+							tags: ["Proposed"],
+							hash: "abc",
+							part: 1,
+							parts: 1
+						}})
+					},{
+						author: "someone",
+						permlink: "tw5_Good_Module_1234",
+						json_metadata: JSON.stringify({tw5: {
+							type: "tiddler",
+							title: "Good Module",
+							text: "/* ok */",
+							fields: {"module-type": "startup"},
+							tags: [],
+							approved: "tw5_proposal_module",
+							hash: "abc",
+							part: 1,
+							parts: 1
+						}})
+					}];
+				store.applyReplies(config,{type: "root",wikiid: "wikiid"},replies,function(err) {
+					expect(err).toBeNull();
+					var proposal = wiki.getTiddler("Good Module (proposal by mallory)");
+					expect(proposal.fields["module-type"]).toBe("startup");
+					expect(proposal.fields["proposed-module-type"]).toBeUndefined();
+					expect(wiki.getTiddler("Good Module").fields["module-type"]).toBe("startup");
+					done();
+				});
+			});
+
 			it("should reassemble the tiddlers that are split over several replies", function(done) {
 				var store = new HiveStore({wiki: wiki}),
 					config = store.getConfig(),
